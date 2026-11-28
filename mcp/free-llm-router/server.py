@@ -83,6 +83,15 @@ def log(event):
         pass
 
 
+def resolve(p, env):
+    """Copy of provider p with {VAR} in base_url filled from env; None if a needed var is missing."""
+    if any(not env.get(v) for v in p.get("extra_env", [])):
+        return None
+    q = dict(p)
+    q["base_url"] = re.sub(r"\{(\w+)\}", lambda m: env.get(m.group(1), ""), p["base_url"])
+    return q
+
+
 def call_provider(p, key, messages, max_tokens):
     body = json.dumps({"model": p["model"], "messages": messages,
                        "max_tokens": max_tokens, "temperature": 0.2}).encode()
@@ -111,7 +120,8 @@ def complete(prompt, max_tokens=1200):
         if level not in p["allowed_privacy"]:
             continue
         key = env.get(p["key_env"])
-        if not key:
+        p = resolve(p, env) if key else None
+        if not p:
             continue
         if COOLDOWN.get(p["name"], 0) > time.time():
             errors.append(f"{p['name']}: cooling down")
@@ -224,6 +234,11 @@ def check():
             print(f"  {p['name']:<11} no key   → {p['signup']}  (set {p['key_env']} in .env)")
             continue
         allowed = "" if level in p["allowed_privacy"] else f"  [not used at privacy={level}]"
+        q = resolve(p, env)
+        if not q:
+            print(f"  {p['name']:<11} key set, but missing {', '.join(p.get('extra_env', []))} in .env")
+            continue
+        p = q
         try:
             text, tok = call_provider(p, env[p["key_env"]], [{"role": "user", "content": "Reply with: ok"}], 5)
             print(f"  {p['name']:<11} OK      model {p['model']} replied {text.strip()[:20]!r}{allowed}")

@@ -64,10 +64,11 @@ def main():
         for p in prov["providers"]:
             if privacy not in p["allowed_privacy"]:
                 continue
-            if env.get(p["key_env"]):
+            if env.get(p["key_env"]) and all(env.get(v) for v in p.get("extra_env", [])):
                 usable.append(p["name"])
             else:
-                opt_missing.append(f"free LLM {p['name']}: add {p['key_env']}=... to WORKFLOW/.env "
+                need = " and ".join([p["key_env"]] + p.get("extra_env", []))
+                opt_missing.append(f"free LLM {p['name']}: add {need} to WORKFLOW/.env "
                                    f"(get a free key: {p['signup']})")
         if usable:
             ok.append("free LLMs ready: " + ", ".join(usable))

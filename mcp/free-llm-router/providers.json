@@ -1,5 +1,5 @@
 {
-  "_note": "Tried in this order. Free models and limits change often: run `python3 mcp/free-llm-router/server.py --check` after adding keys, and edit `model` if a provider reports it missing. allowed_privacy: which resources.md privacy levels may use this provider. Providers whose free tier may use your prompts for training are limited to 'open'. Re-check each provider's current data terms yourself.",
+  "_note": "Tried in this order. {NAME} in base_url is filled from .env (see extra_env). Free models and limits change often: run `python3 mcp/free-llm-router/server.py --check` after adding keys, and edit `model` if a provider reports it missing. allowed_privacy: which resources.md privacy levels may use this provider. Providers whose free tier may use your prompts for training are limited to 'open'. Re-check each provider's current data terms yourself.",
   "timeout_s": 60,
   "max_input_chars": 24000,
   "providers": [
@@ -9,7 +9,20 @@
       "model": "llama-3.3-70b-versatile",
       "key_env": "GROQ_API_KEY",
       "signup": "https://console.groq.com/keys",
-      "allowed_privacy": ["open", "internal"]
+      "allowed_privacy": [
+        "open",
+        "internal"
+      ]
+    },
+    {
+      "name": "nvidia",
+      "base_url": "https://integrate.api.nvidia.com/v1",
+      "model": "meta/llama-3.3-70b-instruct",
+      "key_env": "NVIDIA_API_KEY",
+      "signup": "https://build.nvidia.com (sign in, then 'Get API Key'; needs phone verification)",
+      "allowed_privacy": [
+        "open"
+      ]
     },
     {
       "name": "cerebras",
@@ -17,15 +30,10 @@
       "model": "llama-3.3-70b",
       "key_env": "CEREBRAS_API_KEY",
       "signup": "https://cloud.cerebras.ai",
-      "allowed_privacy": ["open", "internal"]
-    },
-    {
-      "name": "openrouter",
-      "base_url": "https://openrouter.ai/api/v1",
-      "model": "meta-llama/llama-3.3-70b-instruct:free",
-      "key_env": "OPENROUTER_API_KEY",
-      "signup": "https://openrouter.ai/keys",
-      "allowed_privacy": ["open"]
+      "allowed_privacy": [
+        "open",
+        "internal"
+      ]
     },
     {
       "name": "google",
@@ -33,7 +41,9 @@
       "model": "gemini-2.5-flash",
       "key_env": "GEMINI_API_KEY",
       "signup": "https://aistudio.google.com/apikey",
-      "allowed_privacy": ["open"]
+      "allowed_privacy": [
+        "open"
+      ]
     },
     {
       "name": "mistral",
@@ -41,7 +51,32 @@
       "model": "mistral-small-latest",
       "key_env": "MISTRAL_API_KEY",
       "signup": "https://console.mistral.ai/api-keys",
-      "allowed_privacy": ["open"]
+      "allowed_privacy": [
+        "open"
+      ]
+    },
+    {
+      "name": "cloudflare",
+      "base_url": "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1",
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "key_env": "CLOUDFLARE_API_TOKEN",
+      "extra_env": [
+        "CLOUDFLARE_ACCOUNT_ID"
+      ],
+      "signup": "https://dash.cloudflare.com/profile/api-tokens (token with 'Workers AI' permission; account ID is on the dashboard)",
+      "allowed_privacy": [
+        "open"
+      ]
+    },
+    {
+      "name": "openrouter",
+      "base_url": "https://openrouter.ai/api/v1",
+      "model": "meta-llama/llama-3.3-70b-instruct:free",
+      "key_env": "OPENROUTER_API_KEY",
+      "signup": "https://openrouter.ai/keys",
+      "allowed_privacy": [
+        "open"
+      ]
     }
   ]
 }
