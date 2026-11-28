@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent map</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #1b1f24; --muted: #5d6673; --line: #d9dde3;
+    --accent: #2f6fde; --run: #2f6fde; --done: #1f8a4c; --block: #c8372d; --wait: #b7791f;
+    --idle: #8a93a0; --free: #7a4fd0; --human: #0f7b8a;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111418; --panel: #1a1e24; --ink: #e6e9ee; --muted: #9aa3ae; --line: #2c323a;
+      --accent: #6b9cff; --run: #6b9cff; --done: #4cc38a; --block: #ff6b5e; --wait: #e0a84a;
+      --idle: #6c7581; --free: #a98bff; --human: #4cc1d1; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--ink);
+    display: grid; grid-template-rows: auto auto 1fr; height: 100vh; }
+  header { display: flex; gap: 24px; align-items: center; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  header .goal { color: var(--muted); max-width: 46ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meter { display: flex; align-items: center; gap: 8px; margin-left: auto; font-variant-numeric: tabular-nums; }
+  .bar { width: 160px; height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .4s; }
+  .pill { padding: 2px 10px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); }
+  .pill.bad { color: var(--block); border-color: var(--block); }
+  .pill.good { color: var(--done); border-color: var(--done); }
+  .conn { font-size: 12px; color: var(--muted); }
+
+  #pipeline { display: flex; gap: 4px; padding: 8px 20px; overflow-x: auto; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .stg { font-size: 12px; padding: 4px 10px; border-radius: 6px; color: var(--muted); white-space: nowrap; border: 1px solid transparent; }
+  .stg.gate { border-color: var(--line); }
+  .stg.gate::before { content: "◆ "; }
+  .stg.past { color: var(--ink); }
+  .stg.cur { background: var(--accent); color: #fff; }
+  .stg.gate.waiting { border-color: var(--wait); color: var(--wait); }
+  .stg.cur.waiting { background: var(--wait); color: #fff; }
+  .stg.gate.approved { color: var(--done); }
+
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; grid-template-rows: minmax(0, 1fr) 230px; min-height: 0; }
+  #mapwrap { position: relative; min-height: 0; }
+  svg { width: 100%; height: 100%; display: block; }
+  .edge { stroke: var(--line); stroke-width: 2; }
+  .edge.hot { stroke: var(--accent); }
+  .edge.dash { stroke-dasharray: 5 5; }
+  .node { cursor: pointer; }
+  .node circle.ring { fill: var(--panel); stroke-width: 3; }
+  .node text { fill: var(--ink); font-size: 13px; text-anchor: middle; pointer-events: none; }
+  .node text.sub { fill: var(--muted); font-size: 11px; }
+  .node.sel circle.ring { stroke-width: 5; }
+  .node.running circle.ring { animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { stroke-width: 7; } }
+  @media (prefers-reduced-motion: reduce) { .node.running circle.ring { animation: none; stroke-width: 6; } }
+  .packet { pointer-events: none; }
+  .legend { position: absolute; left: 14px; bottom: 10px; display: flex; gap: 14px; font-size: 12px; color: var(--muted); }
+  .legend span::before { content: "●"; margin-right: 4px; color: var(--c); }
+
+  aside { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 16px; grid-row: 1 / span 2; grid-column: 2; }
+  aside h2 { margin: 0 0 4px; font-size: 16px; }
+  aside h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 18px 0 6px; }
+  aside .kv { display: grid; grid-template-columns: 90px 1fr; gap: 2px 8px; font-size: 13px; }
+  aside .kv b { color: var(--muted); font-weight: 500; }
+  .list { font-size: 12px; font-family: var(--mono); }
+  .list div { padding: 3px 0; border-bottom: 1px solid var(--line); word-break: break-word; }
+  .list .t { color: var(--muted); margin-right: 6px; }
+  a.file { color: var(--accent); cursor: pointer; text-decoration: none; margin-right: 10px; font-size: 13px; }
+  pre.doc { white-space: pre-wrap; font: 12px/1.4 var(--mono); background: var(--bg); padding: 10px; border-radius: 6px; max-height: 340px; overflow: auto; }
+
+  #stream { grid-column: 1; border-top: 1px solid var(--line); overflow: auto; background: var(--panel); font: 12px/1.5 var(--mono); }
+  #stream .row { display: grid; grid-template-columns: 64px 220px 74px 1fr; gap: 10px; padding: 2px 14px; cursor: pointer; }
+  #stream .row:hover { background: var(--bg); }
+  #stream .k { font-size: 11px; color: var(--muted); }
+  #stream .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #stream .txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #stream .head { position: sticky; top: 0; background: var(--panel); display: flex; gap: 10px; padding: 6px 14px; border-bottom: 1px solid var(--line); font-family: system-ui, sans-serif; align-items: center; }
+  #stream .head label { color: var(--muted); font-size: 12px; }
+  .empty { color: var(--muted); padding: 30px; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Agent map</h1>
+  <span class="goal" id="goal">No run yet: start one with /run-goal</span>
+  <span class="pill" id="wd">watchdog: ok</span>
+  <div class="meter"><span>Claude tokens</span><div class="bar"><i id="tokbar"></i></div><span id="tok">0 / 0</span></div>
+  <span class="pill" id="free">free-LLM: 0 calls</span>
+  <span class="conn" id="conn">connecting…</span>
+</header>
+<div id="pipeline"></div>
+<main>
+  <div id="mapwrap">
+    <svg id="map" viewBox="0 0 1000 620" preserveAspectRatio="xMidYMid meet" aria-label="Agent communication map"></svg>
+    <div class="legend">
+      <span style="--c:var(--run)">running</span><span style="--c:var(--done)">done</span>
+      <span style="--c:var(--wait)">waiting</span><span style="--c:var(--block)">blocked</span><span style="--c:var(--idle)">idle</span>
+    </div>
+  </div>
+  <aside id="detail"><div class="empty">Click any agent on the map to see what it is working on.</div></aside>
+  <section id="stream">
+    <div class="head"><b>Communication stream</b>
+      <label><input type="checkbox" id="showTools" checked> tool calls</label>
+      <label><input type="checkbox" id="follow" checked> follow</label>
+    </div>
+    <div id="rows"></div>
+  </section>
+</main>
+
+<script>
+const STAGES = ["intake","prereqs","plan","gate1_plan_approval","build","auto_test","gate2_human_review","fix","polish","gate3_deploy_approval","deploy","retro","done"];
+const LABEL = {gate1_plan_approval:"Gate 1 · plan", gate2_human_review:"Gate 2 · human review", gate3_deploy_approval:"Gate 3 · deploy", auto_test:"auto test", polish:"polish (finetune)"};
+const FIXED = {
+  human:      {x: 410, y: 58,  color: "--human", sub: "you"},
+  supervisor: {x: 500, y: 300, color: "--accent", sub: "main session"},
+  watchdog:   {x: 590, y: 58,  color: "--wait", sub: "script · 0 tokens"},
+  "free-llm": {x: 925, y: 565, color: "--free", sub: "free APIs"},
+};
+const S = { agents: {}, state: {}, tokens: {}, budget: 1500000, paused: null, sel: null,
+            freeCalls: 0, freeTok: 0, rows: [], hotEdges: {} };
+
+const $ = id => document.getElementById(id);
+const svg = $("map");
+const NS = "http://www.w3.org/2000/svg";
+const fmt = n => (n || 0).toLocaleString();
+const time = ts => ts ? new Date(ts * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false}) : "--:--:--";
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function agent(name) {
+  if (!name) return null;
+  if (!S.agents[name]) S.agents[name] = { name, status: "idle", task: "", tools: [], msgs: [], tokens: null, model: "", last: 0 };
+  return S.agents[name];
+}
+Object.keys(FIXED).forEach(agent);
+
+function layout() {
+  const workers = Object.keys(S.agents).filter(n => !FIXED[n] && n !== "subagents");
+  const pos = {};
+  const n = workers.length, cx = 500, cy = 315, rx = 380, ry = 230;
+  // spread on an ellipse around the supervisor over 300°, leaving the top wedge for human + watchdog
+  workers.forEach((w, i) => {
+    const a = -Math.PI / 3 + (i + 0.5) * (5 * Math.PI / 3) / n;
+    pos[w] = { x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a) };
+  });
+  for (const [k, v] of Object.entries(FIXED)) pos[k] = v;
+  return pos;
+}
+
+function statusColor(a) {
+  return css({running: "--run", done: "--done", blocked: "--block", failed: "--block", waiting: "--wait", paused: "--block"}[a.status] || "--idle");
+}
+
+let POS = {};
+function render() {
+  POS = layout();
+  svg.innerHTML = "";
+  const gEdges = document.createElementNS(NS, "g"), gNodes = document.createElementNS(NS, "g");
+  svg.append(gEdges, gNodes);
+  const edge = (a, b, cls = "") => {
+    if (!POS[a] || !POS[b]) return;
+    const l = document.createElementNS(NS, "line");
+    Object.entries({x1: POS[a].x, y1: POS[a].y, x2: POS[b].x, y2: POS[b].y}).forEach(([k, v]) => l.setAttribute(k, v));
+    const key = [a, b].sort().join("|");
+    l.setAttribute("class", "edge " + cls + (S.hotEdges[key] > Date.now() ? " hot" : ""));
+    gEdges.append(l);
+  };
+  edge("human", "supervisor");
+  edge("watchdog", "supervisor", "dash");
+  for (const n of Object.keys(POS)) if (!FIXED[n]) edge("supervisor", n);
+  const freeUsers = new Set(Object.values(S.agents).filter(a => a.usedFree).map(a => a.name));
+  freeUsers.forEach(n => edge(n, "free-llm", "dash"));
+
+  for (const [name, p] of Object.entries(POS)) {
+    const a = S.agents[name];
+    const g = document.createElementNS(NS, "g");
+    g.setAttribute("class", "node " + a.status + (S.sel === name ? " sel" : ""));
+    g.setAttribute("transform", `translate(${p.x},${p.y})`);
+    g.setAttribute("tabindex", "0");
+    g.setAttribute("role", "button");
+    g.setAttribute("aria-label", `${name}: ${a.status}`);
+    const r = name === "supervisor" ? 40 : 30;
+    const c = document.createElementNS(NS, "circle");
+    c.setAttribute("r", r); c.setAttribute("class", "ring");
+    c.setAttribute("stroke", FIXED[name] && a.status === "idle" ? css(FIXED[name].color) : statusColor(a));
+    const t = document.createElementNS(NS, "text");
+    t.setAttribute("y", r + 18); t.textContent = name;
+    const sub = document.createElementNS(NS, "text");
+    sub.setAttribute("y", r + 33); sub.setAttribute("class", "sub");
+    const tok = a.tokens ? fmt(a.tokens.budget_tokens) + " tok" : "";
+    sub.textContent = a.status === "running" ? (a.task || "working").slice(0, 34) : (FIXED[name]?.sub || tok || a.status);
+    const icon = document.createElementNS(NS, "text");
+    icon.setAttribute("y", 5); icon.textContent = initials(name);
+    icon.setAttribute("style", "font-weight:600;font-size:14px");
+    g.append(c, icon, t, sub);
+    g.onclick = () => select(name);
+    g.onkeydown = e => { if (e.key === "Enter") select(name); };
+    gNodes.append(g);
+  }
+}
+const initials = n => ({human: "YOU", supervisor: "SUP", watchdog: "WD", "free-llm": "FREE"}[n] || n.replace("domain-", "").slice(0, 3).toUpperCase());
+
+function animate(from, to, color) {
+  if (!POS[from] || !POS[to] || document.hidden) return;
+  S.hotEdges[[from, to].sort().join("|")] = Date.now() + 1500;
+  const dot = document.createElementNS(NS, "circle");
+  dot.setAttribute("r", 7); dot.setAttribute("fill", css(color || "--accent")); dot.setAttribute("class", "packet");
+  svg.append(dot);
+  const a = POS[from], b = POS[to], t0 = performance.now(), dur = 800;
+  const step = now => {
+    const k = Math.min(1, (now - t0) / dur);
+    dot.setAttribute("cx", a.x + (b.x - a.x) * k); dot.setAttribute("cy", a.y + (b.y - a.y) * k);
+    k < 1 ? requestAnimationFrame(step) : dot.remove();
+  };
+  requestAnimationFrame(step);
+  setTimeout(render, 1600);
+}
+
+function push(a, list, item, max = 200) { if (!a) return; a[list].push(item); if (a[list].length > max) a[list].shift(); }
+
+function handle(e, live) {
+  const ts = e.ts || Date.now() / 1000;
+  let from = e.from || e.agent, to = e.to || "";
+  let redraw = false;
+  switch (e.kind) {
+    case "run": Object.values(S.agents).forEach(a => { if (!FIXED[a.name]) a.status = "idle"; }); break;
+    case "message": push(agent("supervisor"), "msgs", {ts, dir: "in", peer: "human", text: e.text}); agent("supervisor").status = "running"; if (live) animate("human", "supervisor", "--human"); redraw = true; break;
+    case "delegate": {
+      const t = agent(to); const f = agent(from === "subagents" ? "supervisor" : from);
+      if (to === "free-llm") { f.usedFree = true; t.status = "running"; t.task = e.text; }
+      else { t.status = "running"; t.task = e.text; t.since = ts; }
+      push(t, "msgs", {ts, dir: "in", peer: f.name, text: e.text, prompt: e.prompt});
+      push(f, "msgs", {ts, dir: "out", peer: to, text: e.text});
+      if (live) animate(f.name, to, to === "free-llm" ? "--free" : "--accent");
+      redraw = true; break; }
+    case "report": {
+      const f = agent(from);
+      const head = (e.text || "").toLowerCase().slice(0, 80);
+      f.status = /blocked/.test(head) ? "blocked" : /failed/.test(head) ? "failed" : "done";
+      push(f, "msgs", {ts, dir: "out", peer: "supervisor", text: e.text});
+      push(agent("supervisor"), "msgs", {ts, dir: "in", peer: from, text: e.text});
+      if (live) animate(from, "supervisor", f.status === "done" ? "--done" : "--block");
+      redraw = true; break; }
+    case "tool": {
+      const a = e.agent === "subagents" ? null : agent(e.agent);
+      push(a, "tools", {ts, tool: e.tool, text: e.text}); if (a) a.last = ts; break; }
+    case "free_llm": {
+      const a = agent("free-llm");
+      push(a, "tools", {ts, tool: e.provider + (e.ok ? "" : " ✗"), text: e.text});
+      if (e.ok) { S.freeCalls++; S.freeTok += e.tokens || 0; a.status = "done"; } redraw = true; break; }
+    case "stage": S.state.stage = e.stage; if (e.stage.startsWith("gate")) agent("human").status = "waiting"; redraw = true; break;
+    case "gate": S.state.gates = S.state.gates || {}; S.state.gates[e.gate] = {status: e.status};
+      agent("human").status = e.status === "waiting" ? "waiting" : "idle";
+      if (live && e.status !== "waiting") animate("human", "supervisor", "--human"); redraw = true; break;
+    case "task": S.state.tasks = S.state.tasks || {}; S.state.tasks[e.task] = {...(S.state.tasks[e.task] || {}), status: e.status, agent: e.agent}; break;
+    case "roster": (e.roster || []).forEach(agent); redraw = true; break;
+    case "tokens":
+      for (const [n, t] of Object.entries(e.tokens || {})) { const a = agent(n); a.tokens = t; a.model = t.model; }
+      S.tokens.total_budget_tokens = e.total; redraw = true; break;
+    case "watchdog": S.paused = e.status === "paused" ? {reason: e.text} : null;
+      agent("watchdog").status = e.status === "paused" ? "paused" : "idle";
+      if (live) animate("watchdog", "supervisor", "--wait"); redraw = true; break;
+    case "idle": { const s = agent("supervisor"); s.status = "waiting"; redraw = true; break; }
+  }
+  if (e.kind !== "tokens") addRow(e, live);
+  return redraw;
+}
+
+function addRow(e, live) {
+  S.rows.push(e); if (S.rows.length > 2000) S.rows.shift();
+  if (live) drawRow(e);
+}
+function drawRow(e) {
+  if (e.kind === "tool" && !$("showTools").checked) return;
+  const rows = $("rows");
+  const d = document.createElement("div");
+  d.className = "row";
+  const who = e.from && e.to ? `${e.from} → ${e.to}` : (e.agent || "");
+  const color = {delegate: "--accent", report: "--done", gate: "--wait", watchdog: "--block", free_llm: "--free", message: "--human", error: "--block"}[e.kind];
+  d.innerHTML = `<span class="k">${time(e.ts)}</span><span class="who">${esc(who)}</span><span class="k" style="${color ? `color:var(${color})` : ""}">${esc(e.kind)}</span><span class="txt" title="${esc(e.text)}">${esc(e.tool ? e.tool + " · " : "")}${esc(e.text)}</span>`;
+  d.onclick = () => select(e.kind === "delegate" ? e.to : (e.agent || e.from));
+  rows.append(d);
+  while (rows.children.length > 600) rows.firstChild.remove();
+  if ($("follow").checked) $("stream").scrollTop = $("stream").scrollHeight;
+}
+function redrawRows() { $("rows").innerHTML = ""; S.rows.slice(-600).forEach(drawRow); }
+$("showTools").onchange = redrawRows;
+
+function header() {
+  const st = S.state;
+  $("goal").textContent = st.goal ? "Goal: " + st.goal : "No run yet: start one with /run-goal";
+  const used = S.tokens.total_budget_tokens || 0;
+  $("tok").textContent = `${fmt(used)} / ${fmt(S.budget)}`;
+  const pct = Math.min(100, used / S.budget * 100);
+  $("tokbar").style.width = pct + "%";
+  $("tokbar").style.background = css(pct > 90 ? "--block" : pct > 70 ? "--wait" : "--accent");
+  $("free").textContent = `free-LLM: ${S.freeCalls} calls · ${fmt(S.freeTok)} tok`;
+  const wd = $("wd");
+  wd.textContent = S.paused ? "watchdog: PAUSED" : "watchdog: ok";
+  wd.className = "pill " + (S.paused ? "bad" : "good");
+  wd.title = S.paused ? S.paused.reason : "budget, loop and timeout rules";
+  const cur = STAGES.indexOf(st.stage);
+  $("pipeline").innerHTML = STAGES.map((s, i) => {
+    const gate = s.startsWith("gate"), g = (st.gates || {})[s];
+    const cls = ["stg", gate && "gate", i < cur && "past", i === cur && "cur", g && g.status].filter(Boolean).join(" ");
+    return `<span class="${cls}" title="${s}${g ? ": " + g.status : ""}">${LABEL[s] || s}</span>`;
+  }).join("");
+}
+
+function select(name) {
+  if (!name || !S.agents[name]) return;
+  S.sel = name; render(); detail();
+}
+function detail() {
+  const a = S.agents[S.sel]; if (!a) return;
+  const tasks = Object.entries(S.state.tasks || {}).filter(([, t]) => t.agent === a.name);
+  const t = a.tokens;
+  const files = tasks.flatMap(([id]) => [`state/handoffs/${id}.in.md`, `state/handoffs/${id}.out.md`]);
+  if (a.name === "supervisor") files.push("state/plan.md", "state/state.json");
+  if (a.name === "explorer") files.push("state/repo_map.md");
+  if (a.name === "architect") files.push("state/plan.md");
+  if (a.name === "tester") files.push("state/test_report.md");
+  if (a.name === "reviewer") files.push("state/review.md");
+  if (a.name === "human") files.push("intake/goal.md", "intake/human_feedback.md", "intake/polish_requests.md");
+  if (a.name === "deployer") files.push("state/deploy_plan.md", "state/deploy_log.md");
+  $("detail").innerHTML = `
+    <h2>${esc(a.name)}</h2>
+    <div class="kv">
+      <b>status</b><span style="color:${statusColor(a)}">${esc(a.status)}</span>
+      <b>working on</b><span>${esc(a.task || "—")}</span>
+      <b>model</b><span>${esc(a.model || (a.name === "watchdog" ? "none (script)" : "—"))}</span>
+      <b>tokens</b><span>${t ? `${fmt(t.budget_tokens)} (+${fmt(t.cache_read)} cache read)` : "—"}</span>
+      <b>tasks</b><span>${tasks.map(([id, x]) => `${esc(id)} ${esc(x.status)}`).join(", ") || "—"}</span>
+    </div>
+    ${files.length ? `<h3>Files</h3><div>${files.map(f => `<a class="file" data-f="${esc(f)}">${esc(f.split("/").pop())}</a>`).join("")}</div><pre class="doc" id="doc" hidden></pre>` : ""}
+    <h3>Messages</h3>
+    <div class="list">${a.msgs.slice(-25).reverse().map(m => `<div><span class="t">${time(m.ts)} ${m.dir === "in" ? "← " : "→ "}${esc(m.peer)}</span>${esc(m.text)}${m.prompt ? `<br><span class="t">prompt:</span> ${esc(m.prompt)}` : ""}</div>`).join("") || "<div>none yet</div>"}</div>
+    <h3>Recent tool calls</h3>
+    <div class="list">${a.tools.slice(-30).reverse().map(x => `<div><span class="t">${time(x.ts)} ${esc(x.tool)}</span>${esc(x.text)}</div>`).join("") || "<div>none yet</div>"}</div>`;
+  $("detail").querySelectorAll("a.file").forEach(el => el.onclick = async () => {
+    const r = await fetch("/api/file?path=" + encodeURIComponent(el.dataset.f));
+    const doc = $("doc"); doc.hidden = false; doc.textContent = el.dataset.f + "\n\n" + await r.text();
+  });
+}
+
+async function boot() {
+  const snap = await (await fetch("/api/snapshot")).json();
+  S.state = snap.state || {}; S.tokens = snap.tokens || {}; S.budget = snap.budget || 1500000; S.paused = snap.paused;
+  for (const [n, t] of Object.entries(S.tokens.agents || {})) { const a = agent(n); a.tokens = t; a.model = t.model; }
+  (S.state.roster || []).forEach(agent);
+  for (const e of snap.events) handle(e, false);
+  // trust files over replay for current status
+  S.state = {...S.state, ...(snap.state || {})};
+  if (snap.paused) agent("watchdog").status = "paused";
+  for (const live of Object.values((snap.live || {}).live || {})) { const a = agent(live.agent); a.status = "running"; a.task = live.task; }
+  redrawRows(); render(); header();
+  const es = new EventSource("/api/stream?from=" + snap.offset);
+  es.onopen = () => $("conn").textContent = "live";
+  es.onerror = () => $("conn").textContent = "reconnecting…";
+  es.addEventListener("reset", () => location.reload());
+  es.onmessage = m => {
+    let e; try { e = JSON.parse(m.data); } catch { return; }
+    if (handle(e, true)) render();
+    header();
+    if (S.sel) detail();
+  };
+  setInterval(async () => {  // budget can change on resume --budget
+    try { const s = await (await fetch("/api/snapshot")).json(); S.budget = s.budget; S.paused = s.paused; header(); } catch {}
+  }, 15000);
+}
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+boot().catch(err => { $("conn").textContent = "server not reachable: " + err; });
+</script>
+</body>
+</html>

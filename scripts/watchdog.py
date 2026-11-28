@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Watchdog: zero-token supervisor safety net. Called from the PreToolUse hook via
+emit_event.py; it can block a tool call, which pauses the whole run.
+
+Rules (tune in state/watchdog.json):
+  budget   Claude budget tokens since run start > token budget (goal.md / state.json)
+  loop     same agent + tool + input repeated >= loop_repeats times in the last loop_window calls
+  timeout  a subagent has been running longer than subagent_timeout_min
+
+CLI (the user runs these, e.g. with `! python3 scripts/watchdog.py resume`):
+  watchdog.py status
+  watchdog.py resume [--budget N]     clear the pause (optionally raise the budget)
+  watchdog.py pause "<reason>"
+"""
+import hashlib
+import json
+import sys
+
+from common import PAUSE, STATE_DIR, TOKENS, append_event, goal_budget, load_state, now, read_json, write_json
+
+CFG = STATE_DIR / "watchdog.json"
+MEM = STATE_DIR / "watchdog_mem.json"
+DEFAULTS = {"loop_repeats": 6, "loop_window": 25, "subagent_timeout_min": 45, "enabled": True}
+ALWAYS_ALLOWED = ("watchdog.py", "state.py show", "token_report.py")
+
+
+def cfg():
+    c = dict(DEFAULTS)
+    c.update(read_json(CFG, {}))
+    return c
+
+
+def pause(reason: str):
+    PAUSE.write_text(json.dumps({"reason": reason, "ts": now()}))
+    append_event({"kind": "watchdog", "agent": "watchdog", "status": "paused", "text": reason})
+
+
+def _msg(reason):
+    return (f"WATCHDOG PAUSED THE RUN: {reason}\n"
+            "Supervisor: stop delegating and tell the user. They resume with "
+            "`! python3 scripts/watchdog.py resume` (add `--budget N` to raise the token budget).")
+
+
+def check(agent: str, data: dict):
+    """Return (blocked: bool, message)."""
+    c = cfg()
+    if not c["enabled"] or not load_state():
+        return False, ""
+    tool = data.get("tool_name", "")
+    tin = data.get("tool_input") or {}
+    if tool == "Bash" and any(a in str(tin.get("command", "")) for a in ALWAYS_ALLOWED):
+        return False, ""
+
+    if PAUSE.exists():
+        reason = read_json(PAUSE, {}).get("reason", "paused")
+        return True, _msg(reason)
+
+    # budget
+    tokens = read_json(TOKENS, {})
+    used, budget = tokens.get("total_budget_tokens", 0), goal_budget()
+    if used > budget:
+        r = f"token budget exceeded ({used:,} > {budget:,})"
+        pause(r)
+        return True, _msg(r)
+
+    # loop
+    sig = hashlib.sha1(f"{agent}|{tool}|{json.dumps(tin, sort_keys=True)[:2000]}".encode()).hexdigest()[:12]
+    mem = read_json(MEM, {"recent": []})
+    recent = (mem.get("recent", []) + [sig])[-c["loop_window"]:]
+    write_json(MEM, {"recent": recent})
+    if recent.count(sig) >= c["loop_repeats"]:
+        r = f"loop detected: {agent} repeated the same {tool} call {recent.count(sig)}x"
+        pause(r)
+        return True, _msg(r)
+
+    # timeout
+    live = read_json(STATE_DIR / "agents_live.json", {}).get("live", {})
+    limit = c["subagent_timeout_min"] * 60
+    for key, a in live.items():
+        if now() - a.get("start", now()) > limit:
+            r = f"{a.get('agent', key)} has run over {c['subagent_timeout_min']} min"
+            pause(r)
+            return True, _msg(r)
+    return False, ""
+
+
+def main(argv):
+    if not argv or argv[0] == "status":
+        t = read_json(TOKENS, {})
+        print(f"paused: {read_json(PAUSE, {}).get('reason') if PAUSE.exists() else 'no'}")
+        print(f"tokens: {t.get('total_budget_tokens', 0):,} / budget {goal_budget():,}")
+        print(f"config: {json.dumps(cfg())}")
+    elif argv[0] == "resume":
+        if "--budget" in argv:
+            n = int(argv[argv.index("--budget") + 1])
+            st = load_state()
+            st["token_budget"] = n
+            write_json(STATE_DIR / "state.json", st)
+        PAUSE.unlink(missing_ok=True)
+        write_json(MEM, {"recent": []})
+        live = read_json(STATE_DIR / "agents_live.json", {})
+        for a in live.get("live", {}).values():
+            a["start"] = now()  # restart the timeout clock
+        write_json(STATE_DIR / "agents_live.json", live)
+        append_event({"kind": "watchdog", "agent": "watchdog", "status": "resumed",
+                      "text": f"resumed by human (budget {goal_budget():,})"})
+        print("resumed. Tell Claude: continue the run")
+    elif argv[0] == "pause":
+        pause(argv[1] if len(argv) > 1 else "paused by human")
+        print("paused")
+    else:
+        print(__doc__)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
