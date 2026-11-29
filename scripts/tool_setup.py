@@ -27,7 +27,7 @@ from common import INTAKE, PROFILE, ROOT, STATE_DIR, append_event, read_json, wr
 MARKET = "claude-plugins-official"
 MARKET_FILE = Path.home() / ".claude/plugins/marketplaces" / MARKET / ".claude-plugin/marketplace.json"
 PLAN = STATE_DIR / "tool_plan.json"
-MAX_SUGGEST = 5
+MAX_SUGGEST = 6
 
 # need → (regex over goal/resources/profile text, repo file globs, plugin, why, requirement note)
 SIGNALS = [
@@ -63,6 +63,17 @@ SIGNALS = [
     (r"\bnotion\b", [], "notion", "Notion docs", "Notion login"),
     (r"\bslack\b", [], "slack", "Slack messages", "Slack login"),
     (r"security|vulnerab|owasp|\bsast\b", [], "semgrep", "Static security scanning", ""),
+    # developer skill/agent teams (ready-made agents the plan can use)
+    (r"production|\breview|pull request|\bpr\b|code quality|merge", [], "pr-review-toolkit",
+     "Specialist PR review agents (tests, error handling, comments, types, simplification)", ""),
+    (r"\bfeature|implement|new (endpoint|module|page|screen|api)", [], "feature-dev",
+     "Feature-development agents: code explorer, architect and reviewer for a new feature", ""),
+    (r"security|\bauth|login|password|token|vulnerab|owasp|pentest|secret", [], "claude-security",
+     "A security team of agents and skills to find and fix vulnerabilities", ""),
+    (r"legacy|moderni[sz]|refactor|migrat|rewrite|upgrade (the|from)", [], "code-modernization",
+     "Guided modernization agents for legacy code (assess, plan, migrate)", ""),
+    (r"\bcommit|changelog|release notes|\bpush\b", [], "commit-commands",
+     "Commit / push / PR commands", ""),
 ]
 
 
@@ -109,6 +120,24 @@ def repo_has(globs, repos):
             elif (repo / g).exists():
                 return f"{g} in {repo.name}"
     return None
+
+
+def contents(name):
+    """What a plugin ships (from the local marketplace copy): agents / skills / commands / MCP."""
+    try:
+        m = json.loads(MARKET_FILE.read_text())
+        src = next(p.get("source") for p in m["plugins"] if p["name"] == name)
+        root = (MARKET_FILE.parent.parent / src).resolve() if isinstance(src, str) else None
+    except (StopIteration, FileNotFoundError, KeyError, json.JSONDecodeError):
+        return ""
+    if not root or not root.is_dir():
+        return ""
+    parts = [f"{n} {label}" for n, label in (
+        (len(list(root.glob("agents/*.md"))), "agents"), (len(list(root.glob("skills/*/SKILL.md"))), "skills"),
+        (len(list(root.glob("commands/*.md"))), "commands")) if n]
+    if (root / ".mcp.json").exists():
+        parts.append("MCP server")
+    return ", ".join(parts)
 
 
 def marketplace():
@@ -175,7 +204,8 @@ def plan():
               for w in wanted if re.match(r"\S+:\s*https://", w)]
 
     data = read_json(PLAN, {})
-    data["suggested"] = [{"name": n, **v, "category": market[n].get("category", "")} for n, v in ranked]
+    data["suggested"] = [{"name": n, **v, "category": market[n].get("category", ""), "ships": contents(n)}
+                         for n, v in ranked]
     data["remote_mcp"] = remote
     write_json(PLAN, data)
 
@@ -185,7 +215,9 @@ def plan():
     if not ranked and not remote:
         print("  nothing extra needed for this goal")
     for n, v in ranked:
-        print(f"  - {n:<20} {v['why']}" + (f"  (needs: {v['needs']})" if v["needs"] else ""))
+        ships = contents(n)
+        print(f"  - {n:<20} {v['why']}" + (f"  [ships: {ships}]" if ships else "")
+              + (f"  (needs: {v['needs']})" if v["needs"] else ""))
     for r in remote:
         print(f"  - MCP {r['name']:<16} {r['url']}  (remote HTTP server from resources.md)")
     print("Each plugin adds some context tokens to every session; install only what the goal needs.")
