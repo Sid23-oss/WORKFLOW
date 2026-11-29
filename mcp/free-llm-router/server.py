@@ -117,7 +117,7 @@ def complete(prompt, max_tokens=1200):
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": clean}]
     errors = []
     for p in CONF["providers"]:
-        if level not in p["allowed_privacy"]:
+        if not p.get("enabled", True) or level not in p["allowed_privacy"]:
             continue
         key = env.get(p["key_env"])
         p = resolve(p, env) if key else None
@@ -230,6 +230,9 @@ def check():
     env, level = load_env(), privacy()
     print(f"privacy level: {level}")
     for p in CONF["providers"]:
+        if not p.get("enabled", True):
+            print(f"  {p['name']:<11} off      (set \"enabled\": true in providers.json to use it)")
+            continue
         if not env.get(p["key_env"]):
             print(f"  {p['name']:<11} no key   → {p['signup']}  (set {p['key_env']} in .env)")
             continue

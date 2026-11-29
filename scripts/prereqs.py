@@ -62,7 +62,7 @@ def main():
         ok.append("free LLMs disabled (privacy = secret)")
     else:
         for p in prov["providers"]:
-            if privacy not in p["allowed_privacy"]:
+            if not p.get("enabled", True) or privacy not in p["allowed_privacy"]:
                 continue
             if env.get(p["key_env"]) and all(env.get(v) for v in p.get("extra_env", [])):
                 usable.append(p["name"])

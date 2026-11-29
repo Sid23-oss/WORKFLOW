@@ -1,10 +1,11 @@
 {
-  "_note": "Tried in this order. {NAME} in base_url is filled from .env (see extra_env). Free models and limits change often: run `python3 mcp/free-llm-router/server.py --check` after adding keys, and edit `model` if a provider reports it missing. allowed_privacy: which resources.md privacy levels may use this provider. Providers whose free tier may use your prompts for training are limited to 'open'. Re-check each provider's current data terms yourself.",
+  "_note": "Tried in this order. {NAME} in base_url is filled from .env (see extra_env). Free models and limits change often: run `python3 mcp/free-llm-router/server.py --check` after adding keys, and edit `model` if a provider reports it missing. allowed_privacy: which resources.md privacy levels may use this provider. Providers whose free tier may use your prompts for training are limited to 'open'. Re-check each provider's current data terms yourself. Set enabled: false to switch a provider off without deleting its key.",
   "timeout_s": 60,
   "max_input_chars": 24000,
   "providers": [
     {
       "name": "groq",
+      "enabled": true,
       "base_url": "https://api.groq.com/openai/v1",
       "model": "openai/gpt-oss-120b",
       "key_env": "GROQ_API_KEY",
@@ -16,6 +17,7 @@
     },
     {
       "name": "nvidia",
+      "enabled": true,
       "base_url": "https://integrate.api.nvidia.com/v1",
       "model": "nvidia/nemotron-3-ultra-550b-a55b",
       "key_env": "NVIDIA_API_KEY",
@@ -26,6 +28,7 @@
     },
     {
       "name": "cerebras",
+      "enabled": false,
       "base_url": "https://api.cerebras.ai/v1",
       "model": "llama-3.3-70b",
       "key_env": "CEREBRAS_API_KEY",
@@ -37,6 +40,7 @@
     },
     {
       "name": "google",
+      "enabled": false,
       "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
       "model": "gemini-flash-latest",
       "key_env": "GEMINI_API_KEY",
@@ -47,6 +51,7 @@
     },
     {
       "name": "mistral",
+      "enabled": false,
       "base_url": "https://api.mistral.ai/v1",
       "model": "mistral-small-latest",
       "key_env": "MISTRAL_API_KEY",
@@ -57,6 +62,7 @@
     },
     {
       "name": "cloudflare",
+      "enabled": false,
       "base_url": "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1",
       "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
       "key_env": "CLOUDFLARE_API_TOKEN",
@@ -70,6 +76,7 @@
     },
     {
       "name": "openrouter",
+      "enabled": false,
       "base_url": "https://openrouter.ai/api/v1",
       "model": "meta-llama/llama-3.3-70b-instruct:free",
       "key_env": "OPENROUTER_API_KEY",
