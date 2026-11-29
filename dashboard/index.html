@@ -149,8 +149,11 @@
     <button class="btn primary" id="newBtn">Create agent</button>
     <span class="msg" id="newMsg"></span>
   </div>
+  <div id="draftsHost"></div>
   <div id="editHost"></div>
   <div class="cards" id="cards"></div>
+  <h3 style="margin:22px 0 8px">Project skills <span class="hint" style="font-weight:400">(preloaded into the agents that list them)</span></h3>
+  <div class="cards" id="skillCards"></div>
 </section>
 
 <script>
@@ -387,9 +390,10 @@ function detail() {
       <b>tokens</b><span>${t ? `${fmt(t.budget_tokens)} (+${fmt(t.cache_read)} cache read)` : "—"}</span>
       <b>tasks</b><span>${tasks.map(([id, x]) => `${esc(id)} ${esc(x.status)}`).join(", ") || "—"}</span>
       ${(() => { const d = DEFS[a.name]; return d ? `<b>role</b><span>${esc(d.description)}</span>
-      <b>MCP</b><span>${esc(d.mcp)}</span><b>blocked</b><span>${esc(d.disallowedTools.join(", ") || "nothing")}</span>` : ""; })()}
+      <b>MCP</b><span>${esc(d.mcp)}</span><b>blocked</b><span>${esc(d.disallowedTools.join(", ") || "nothing")}</span>
+      <b>skills</b><span>${esc((d.skills || []).join(", ") || "none")}</span>` : ""; })()}
     </div>
-    ${DEFS[a.name] ? `<p><button class="btn" id="editThis">Edit this agent</button></p>` : ""}
+    ${DEFS[a.name] ? `<p><button class="btn" id="viewThis">View .md + skills</button> ${DEFS[a.name].source === "installed" ? "" : `<button class="btn" id="editThis">Edit this agent</button>`}</p>` : ""}
     ${FIXED[a.name] && a.name !== "supervisor" ? "" : `<div class="steer"><h3>Steer this agent</h3>
       <textarea id="steerText" placeholder="e.g. use int8 calibration, not fp16"></textarea>
       <p><button class="btn primary" id="steerCopy">Copy for main window</button> <span class="msg" id="steerMsg"></span></p>
@@ -404,6 +408,7 @@ function detail() {
     const doc = $("doc"); doc.hidden = false; doc.textContent = el.dataset.f + "\n\n" + await r.text();
   });
   if ($("editThis")) $("editThis").onclick = () => { showTab("agents"); editAgent(a.name); };
+  if ($("viewThis")) $("viewThis").onclick = () => { showTab("agents"); viewAgent(a.name); };
   if ($("steerCopy")) $("steerCopy").onclick = async () => {
     const txt = $("steerText").value.split(/\s+/).join(" ").trim();
     if (!txt) return;
@@ -426,21 +431,45 @@ async function loadAgents() {
   const j = await (await fetch("/api/agents")).json();
   DEFS = Object.fromEntries(j.agents.map(a => [a.name, a])); MODELS = j.models;
   $("newBase").innerHTML = `<option value="">blank role</option>` + j.agents.map(a => `<option value="${esc(a.name)}">copy of ${esc(a.name)}</option>`).join("");
+  SKILLS = Object.fromEntries((j.skills || []).map(s => [s.name, s]));
+  $("draftsHost").innerHTML = (j.drafts || []).length ? `<div class="edit" style="border-color:var(--wait)">
+    <b>Waiting for approval at Gate 1</b> <span class="hint">(the architect's drafts; nothing is active until you approve them in the main Claude window)</span>
+    ${j.drafts.map(d => `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <span class="chip warn">${esc(d.kind)}</span><b>${esc(d.name)}</b><span class="hint">${esc(d.description)}</span>
+      ${d.problems.length ? `<span class="chip" style="color:var(--block);border-color:var(--block)">${d.problems.length} problem(s)</span>` : `<span class="chip ok">valid</span>`}
+      <button class="btn" data-draft="${esc(d.kind)}|${esc(d.name)}">View</button></div>`).join("")}</div>` : "";
+  $("draftsHost").querySelectorAll("[data-draft]").forEach(b => b.onclick = () => { const [k, n] = b.dataset.draft.split("|"); viewDraft(k, n); });
   $("cards").innerHTML = j.agents.map(a => {
     const live = S.agents[a.name];
     return `<div class="card ${a.enabled ? "" : "off"}">
       <h3>${esc(a.name)} ${live && live.status === "running" ? `<span class="chip" style="color:var(--run);border-color:var(--run)">running</span>` : ""}
-        <span class="chip ${a.source === "plugin" ? "" : "warn"}" title="Claude uses it as ${esc(a.use_as)}">${{plugin: "default", override: "edited for this project", project: "this project only"}[a.source]}</span></h3>
+        <span class="chip ${a.source === "plugin" ? "" : "warn"}" title="Claude uses it as ${esc(a.use_as)}">${{plugin: "default", override: "edited for this project", project: "this project only", installed: "from installed plugin"}[a.source]}</span></h3>
       <div class="role">${esc(a.description)}</div>
       <div class="chips"><span class="chip">model: ${esc(a.model)}</span>
         <span class="chip ok">MCP: ${esc(a.mcp)}</span>
         <span class="chip ${a.can_edit_code ? "" : "warn"}">${a.can_edit_code ? "can edit code" : "read-only on code"}</span>
-        ${a.disallowedTools.length ? `<span class="chip">blocked: ${esc(a.disallowedTools.join(", "))}</span>` : ""}</div>
-      <div class="row2"><button class="btn" data-edit="${esc(a.name)}">Edit</button>
+        ${a.disallowedTools.length ? `<span class="chip">blocked: ${esc(a.disallowedTools.join(", "))}</span>` : ""}
+        ${a.skills.map(s => `<span class="chip ${SKILLS[s] && SKILLS[s].where !== "missing" ? "ok" : "warn"}" title="preloaded skill">skill: ${esc(s)}${SKILLS[s] && SKILLS[s].where === "missing" ? " (missing)" : ""}</span>`).join("")}</div>
+      <div class="row2"><button class="btn" data-view="${esc(a.name)}">View</button>
+        ${a.source === "installed" ? "" : `<button class="btn" data-edit="${esc(a.name)}">Edit</button>`}
+        ${a.source === "override" || a.source === "project" ? `<button class="btn" data-promote="agent|${esc(a.name)}" title="copy into WORKFLOW on a release/ branch, for all projects">Promote</button>` : ""}
         ${a.source === "override" ? `<button class="btn" data-revert="${esc(a.name)}">Revert to default</button>` : ""}
         <button class="btn" data-toggle="${esc(a.name)}" data-on="${a.enabled ? 0 : 1}">${a.enabled ? "Switch off" : "Switch on"}</button></div>
     </div>`; }).join("");
   $("cards").querySelectorAll("[data-edit]").forEach(b => b.onclick = () => editAgent(b.dataset.edit));
+  $("cards").querySelectorAll("[data-view]").forEach(b => b.onclick = () => viewAgent(b.dataset.view));
+  $("skillCards").innerHTML = (j.skills || []).map(s => `<div class="card">
+      <h3>${esc(s.name)} <span class="chip ${s.where === "missing" ? "warn" : ""}">${esc(s.where)}</span></h3>
+      <div class="role">${esc(s.description || "")}</div>
+      <div class="chips">${s.lines ? `<span class="chip">${s.lines} lines</span>` : ""}<span class="chip">used by: ${esc(s.used_by.join(", ") || "no agent yet")}</span></div>
+      <div class="row2">${s.where !== "missing" ? `<button class="btn" data-skill="${esc(s.name)}">View</button>` : ""}
+        ${s.where === "project" ? `<button class="btn" data-promote="skill|${esc(s.name)}">Promote</button>` : ""}</div></div>`).join("")
+    || `<div class="hint">No project skills yet. The architect can draft them (you approve at Gate 1).</div>`;
+  $("skillCards").querySelectorAll("[data-skill]").forEach(b => b.onclick = () => viewSkills([b.dataset.skill], "Skill " + b.dataset.skill));
+  document.querySelectorAll("#agentsView [data-promote]").forEach(b => b.onclick = async () => {
+    const [kind, name] = b.dataset.promote.split("|");
+    try { const out = await post("/api/promote", {kind, name}); viewText("Promote " + kind + " " + name, out); }
+    catch (e) { alertBox(e.message); } });
   $("cards").querySelectorAll("[data-revert]").forEach(b => b.onclick = async () => {
     try { await post("/api/agents/revert", {name: b.dataset.revert}); loadAgents(); } catch (e) { alertBox(e.message); } });
   $("cards").querySelectorAll("[data-toggle]").forEach(b => b.onclick = async () => {
@@ -449,6 +478,33 @@ async function loadAgents() {
   if (S.sel) detail();
 }
 function alertBox(text) { $("editHost").innerHTML = `<p class="msg err">${esc(text)}</p>`; }
+let SKILLS = {};
+function viewText(title, text) {
+  $("editHost").innerHTML = `<div class="edit"><b>${esc(title)}</b><pre class="doc" style="max-height:none">${esc(text)}</pre>
+    <div><button class="btn" id="closeView">Close</button></div></div>`;
+  $("closeView").onclick = () => $("editHost").innerHTML = "";
+  $("editHost").scrollIntoView({behavior: "smooth"});
+}
+async function viewAgent(name) {
+  const a = DEFS[name]; if (!a) return;
+  const file = await (await fetch("/api/agentfile?name=" + encodeURIComponent(name))).text();
+  let out = `── agent file: ${a.file}\n\n${file}`;
+  for (const s of a.skills) {
+    const r = await fetch("/api/skill?name=" + encodeURIComponent(s));
+    out += `\n\n── skill: ${s}\n\n` + (r.ok ? (await r.json()).text : "(missing: " + await r.text() + ")");
+  }
+  viewText(`${name} · used as ${a.use_as}${a.skills.length ? " · " + a.skills.length + " skill(s)" : ""}`, out);
+}
+async function viewSkills(names, title) {
+  let out = "";
+  for (const s of names) { const r = await fetch("/api/skill?name=" + encodeURIComponent(s)); const j = r.ok ? await r.json() : null;
+    out += (out ? "\n\n" : "") + (j ? `── ${j.path}\n\n${j.text}` : `── ${s}: missing`); }
+  viewText(title, out);
+}
+async function viewDraft(kind, name) {
+  const r = await fetch(`/api/draft?kind=${encodeURIComponent(kind)}&name=${encodeURIComponent(name)}`);
+  viewText(`Draft ${kind}: ${name} (approve or reject at Gate 1, in the main Claude window)`, await r.text());
+}
 function editAgent(name) {
   const a = DEFS[name]; if (!a) return;
   const models = [...new Set([...MODELS, a.model])];
@@ -458,6 +514,8 @@ function editAgent(name) {
     <label>Model<select name="model">${models.map(m => `<option ${m === a.model ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></label>
     <label>Blocked tools (comma separated; Agent stops it from starting more agents; add Edit, NotebookEdit to make it read-only on code)
       <input name="blocked" value="${esc(a.disallowedTools.join(", "))}"></label>
+    <label>Skills to preload (comma separated; project skills by name, plugin skills as plugin:skill)
+      <input name="skills" value="${esc(a.skills.join(", "))}"></label>
     <label>Instructions<textarea name="body">${esc(a.body)}</textarea></label>
     <div><button class="btn primary" type="submit">Save</button> <button class="btn" type="button" id="cancelEdit">Cancel</button> <span class="msg" id="editMsg"></span></div>
   </form>`;
@@ -467,7 +525,7 @@ function editAgent(name) {
     const f = ev.target;
     try {
       await post("/api/agents/save", {name: a.name, description: f.description.value, model: f.model.value,
-        disallowedTools: f.blocked.value.split(","), body: f.body.value});
+        disallowedTools: f.blocked.value.split(","), body: f.body.value, skills: f.skills.value.split(",")});
       $("editMsg").textContent = "saved for this project: used the next time this agent starts"; $("editMsg").className = "msg good";
       loadAgents();
     } catch (e) { $("editMsg").textContent = e.message; $("editMsg").className = "msg err"; }

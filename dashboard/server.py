@@ -9,6 +9,7 @@ GET /api/stream     Server-Sent Events: new lines of state/events.jsonl as they 
 GET /api/file?path= read a file under state/ or intake/ (handoffs, plan, reports)
 """
 import json
+import os
 import secrets
 import sys
 import time
@@ -69,7 +70,24 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, html, "text/html")
         if url.path == "/api/agents":
             return self._send(200, json.dumps({"agents": agents_api.list_agents(), "models": sorted(agents_api.MODELS),
-                                               "mcp_servers": mcp_servers()}))
+                                               "mcp_servers": mcp_servers(), "skills": agents_api.list_skills(),
+                                               "drafts": drafts_info()}))
+        if url.path in ("/api/skill", "/api/agentfile", "/api/draft"):
+            q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            try:
+                if url.path == "/api/skill":
+                    return self._send(200, json.dumps(agents_api.read_skill(q.get("name", ""))))
+                if url.path == "/api/agentfile":
+                    a = next((x for x in agents_api.list_agents() if x["name"] == q.get("name")), None)
+                    return self._send(200, open(a["file"]).read(), "text/plain") if a else self._send(404, "no such agent", "text/plain")
+                import drafts
+                kind, name = q.get("kind", ""), q.get("name", "")
+                if kind not in ("agent", "skill") or not agents_api.NAME_RX.match(name):
+                    return self._send(400, "bad draft", "text/plain")
+                f = drafts.D / "agents" / f"{name}.md" if kind == "agent" else drafts.D / "skills" / name / "SKILL.md"
+                return self._send(200, f.read_text(), "text/plain") if f.exists() else self._send(404, "no such draft", "text/plain")
+            except agents_api.Bad as e:
+                return self._send(404, str(e), "text/plain")
         if url.path == "/api/snapshot":
             return self.snapshot()
         if url.path == "/api/stream":
@@ -93,9 +111,19 @@ class Handler(BaseHTTPRequestHandler):
             path = urlparse(self.path).path
             if path == "/api/agents/save":
                 res = agents_api.save(body.get("name", ""), body.get("description", "").strip(), body.get("model", ""),
-                                      body.get("disallowedTools", []), body.get("body", ""))
+                                      body.get("disallowedTools", []), body.get("body", ""), body.get("skills"))
             elif path == "/api/agents/new":
                 res = agents_api.create(body.get("name", ""), body.get("base", ""))
+            elif path == "/api/promote":
+                kind, name = body.get("kind"), body.get("name", "")
+                if kind not in ("agent", "skill") or not agents_api.NAME_RX.match(name):
+                    raise agents_api.Bad("bad promote request")
+                import subprocess
+                r = subprocess.run([sys.executable, str(common.ENGINE / "scripts" / "promote.py"), kind, name],
+                                   capture_output=True, text=True, timeout=120, env=dict(os.environ, WF_PROJECT=str(ROOT)))
+                if r.returncode:
+                    raise agents_api.Bad((r.stdout + r.stderr).strip()[-600:])
+                res = r.stdout.strip()
             elif path == "/api/agents/revert":
                 res = agents_api.revert(body.get("name", ""))
             elif path == "/api/agents/toggle":
@@ -173,6 +201,16 @@ def mcp_servers():
     names = list(read_json(common.ENGINE / ".mcp.json", {}).get("mcpServers", {}))
     plugins = read_json(STATE / "tool_plan.json", {}).get("installed_by_workflow", [])
     return names + [f"plugin:{p}" for p in plugins]
+
+
+def drafts_info():
+    import drafts
+    out = []
+    for kind, name, path in drafts.drafts():
+        meta, _ = agents_api.parse(path.read_text(errors="replace"))
+        out.append({"kind": kind, "name": name, "description": str(meta.get("description", "")),
+                    "problems": drafts.problems(kind, name, path)})
+    return out
 
 
 def usage_info():
