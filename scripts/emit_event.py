@@ -10,7 +10,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, __import__("os").path.dirname(__file__))
-from common import STATE_DIR, append_event, is_project, now, read_json, write_json  # noqa: E402
+from common import PROJECT as _PROJECT, STATE_DIR, append_event, is_project, now, read_json, write_json  # noqa: E402
+
+
+def common_project():
+    return _PROJECT
 
 LIVE = STATE_DIR / "agents_live.json"
 COUNTER = STATE_DIR / "hook_counter.json"
@@ -164,6 +168,16 @@ def handle(data):
         info = live["live"].pop(key, None)
         report(live, key, atype, last_text(tpath), info)
         refresh_tokens = True
+
+    elif ev == "StopFailure":
+        err = json.dumps(data, default=str).lower()
+        if "rate_limit" in err or "usage limit" in err or "session limit" in err or "weekly limit" in err:
+            import usage
+            usage.record_limit_hit(str(common_project()))
+            append_event({"kind": "usage", "agent": "watchdog", "mode": "limit",
+                          "text": "plan usage limit reached: run paused until the window resets"})
+        else:
+            append_event({"kind": "error", "agent": "supervisor", "text": "turn stopped by an API error"})
 
     elif ev == "Stop":
         append_event({"kind": "idle", "agent": "supervisor", "text": "supervisor waiting for human"})

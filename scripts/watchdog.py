@@ -21,7 +21,7 @@ from common import PAUSE, STATE_DIR, TOKENS, append_event, goal_budget, load_sta
 CFG = STATE_DIR / "watchdog.json"
 MEM = STATE_DIR / "watchdog_mem.json"
 DEFAULTS = {"loop_repeats": 6, "loop_window": 25, "subagent_timeout_min": 45, "enabled": True}
-ALWAYS_ALLOWED = ("watchdog.py", "state.py show", "token_report.py", "wf watchdog", "wf state show", "wf tokens")
+ALWAYS_ALLOWED = ("watchdog.py", "state.py show", "token_report.py", "wf watchdog", "wf state show", "wf tokens", "wf usage")
 
 
 def cfg():
@@ -50,6 +50,17 @@ def check(agent: str, data: dict):
     tin = data.get("tool_input") or {}
     if tool == "Bash" and any(a in str(tin.get("command", "")) for a in ALWAYS_ALLOWED):
         return False, ""
+
+    # usage-saver: near or at the plan limit, no NEW agents (everything else still works,
+    # so running work can finish and be saved)
+    if tool in ("Agent", "Task"):
+        import usage
+        m = usage.mode()
+        if m in ("critical", "limit"):
+            u = usage.current()
+            return True, (f"USAGE SAVER ({m}): {usage.summary(u)}. Don't start new agents. Let running agents "
+                          f"finish, save the state, tell the user the plan resets at {usage.hhmm(usage.reset_time(u))}, "
+                          "and stop. Run `wf usage` for the exact steps.")
 
     if PAUSE.exists():
         reason = read_json(PAUSE, {}).get("reason", "paused")

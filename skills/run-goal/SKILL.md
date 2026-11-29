@@ -10,6 +10,7 @@ You coordinate the work; you do not write the product code yourself. Your contex
 - Pass work through files, not chat. For each task, write `.workflow/state/handoffs/<TASK>.in.md` (at most 30 lines: the goal of the task, the files to look at, the "done when" condition, and the branch name). Then call the agent with a prompt of 1–2 lines, e.g. `TASK=T3. Read .workflow/state/handoffs/T3.in.md.`
 - Read only an agent's short reply. Open its `.out.md` only if you need a detail.
 - Record every stage, task and gate change with `wf state ...`. The dashboard and the watchdog depend on it.
+- **Check plan usage** with `wf usage` at the start of every stage and before starting any agents, and follow the rules it prints (see "Usage-saver mode").
 - Run independent tasks in parallel: several Agent calls in one message. Give each parallel developer its own git worktree: `git worktree add ../<project>-<TASK> -b <prefix><TASK>`. Put that path in the handoff, and write the handoff paths as ABSOLUTE paths, because `.workflow/state/` is git-ignored and is not inside the worktree.
 
 ## This project
@@ -95,6 +96,23 @@ Never use a role whose status is `OFF`. If the plan needs an OFF role, pick anot
 - If `wf tools status` lists anything under installed_by_workflow or mcp_added_by_workflow, ask the user whether to remove them (each plugin adds context tokens to every future session). If yes, run `wf tools remove`.
 - Then `wf state stage done` and give the user a final summary of at most 10 lines.
 
+## Usage-saver mode
+The user's Claude plan has a 5-hour and a weekly limit, shared by all their projects. `wf usage` shows the real usage (from Claude Code's status line) and one of four modes, with its rules:
+- **normal**: work as usual.
+- **saver** (5h ≥ 60% or week ≥ 75%):
+  - Pass `model` on each Agent call: architect and reviewer as `"sonnet"`; explorer, tester and docs as `"haiku"`.
+  - Run one agent at a time.
+  - Run reviewer only once, on the whole goal.
+  - Send all drafting to the free-LLM tools if privacy allows.
+  - Keep handoffs to 15 lines at most.
+- **critical** (5h ≥ 85% or week ≥ 92%) or **limit** (the plan limit was hit):
+  - Start no new agents. The watchdog blocks new delegations with a `USAGE SAVER` message.
+  - Let running agents finish, record their tasks, and run `wf state note "paused for plan usage"`.
+  - Tell the user the reset time, and that they can turn on auto-continue with `/rate-limit-options`, or type /workflow:run-goal after the reset.
+  - Then stop. The run resumes from state.
+
+If `wf usage` says usage is not known yet, work as normal. It becomes known after the first reply in an interactive session that has the workflow status line (set by `wf init`).
+
 ## Messages from the human to one agent
 A user message that starts with `[to <agent>] ...` is the human steering that agent mid-run. It is trusted, because the human typed it in this window.
 - If that agent is running (in the background), forward the text to it with SendMessage, word for word, prefixed with "From the human:".
@@ -116,4 +134,4 @@ Read `privacy:` in `.workflow/intake/resources.md`:
 Use them for docs drafts, PR/commit text, summaries of long logs, and test boilerplate ideas. Never use them for architecture, the core code itself, or reviews. If a call returns `FREE_LLM_UNAVAILABLE`, do the work with a haiku agent instead.
 
 ## Watchdog
-If any tool call is blocked with a `WATCHDOG` message, stop delegating. Tell the user the reason (budget, loop or timeout) and the resume command (`! wf watchdog resume [--budget N]`), then wait for them.
+If an Agent call is blocked with a `USAGE SAVER` message, follow the critical-mode steps above. If any tool call is blocked with a `WATCHDOG` message, stop delegating. Tell the user the reason (budget, loop or timeout) and the resume command (`! wf watchdog resume [--budget N]`), then wait for them.

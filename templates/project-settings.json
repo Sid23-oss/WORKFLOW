@@ -6,6 +6,7 @@
       "Bash(wf prereqs:*)",
       "Bash(wf agents:*)",
       "Bash(wf tokens:*)",
+      "Bash(wf usage:*)",
       "Bash(wf watchdog status:*)",
       "Bash(wf tools plan:*)",
       "Bash(wf tools verify:*)",
@@ -18,5 +19,9 @@
       "Read(~/.workflow/.env)",
       "Bash(cat ~/.workflow/.env:*)"
     ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "wf usage statusline"
   }
 }

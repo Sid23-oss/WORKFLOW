@@ -12,7 +12,7 @@ Per project:
   wf hub                   run the hub page (http://localhost:8760) in the foreground
 Used by the supervisor and by you inside a project:
   wf state …   wf check-intake   wf prereqs   wf agents   wf tools …   wf tokens
-  wf watch …   wf watchdog …     wf free-llm-check
+  wf watch …   wf watchdog …     wf free-llm-check   wf usage
 """
 import json
 import os
@@ -33,7 +33,7 @@ MARKET, PLUGIN = "sid-workflow", "workflow"
 PASSTHROUGH = {"state": "scripts/state.py", "check-intake": "scripts/check_intake.py", "prereqs": "scripts/prereqs.py",
                "tools": "scripts/tool_setup.py", "tokens": "scripts/token_report.py", "watch": "scripts/watch.py",
                "watchdog": "scripts/watchdog.py", "agents": "dashboard/agents_api.py",
-               "free-llm-check": "mcp/free-llm-router/server.py"}
+               "free-llm-check": "mcp/free-llm-router/server.py", "usage": "scripts/usage.py"}
 
 
 def say(msg):
@@ -151,6 +151,12 @@ def cmd_init(args):
             if rule not in lst:
                 lst.append(rule)
                 added += 1
+    tmpl = json.loads((ENGINE / "templates" / "project-settings.json").read_text())
+    if "statusLine" not in cur:
+        cur["statusLine"] = tmpl["statusLine"]  # live plan usage for the usage-saver
+        added += 1
+    elif cur["statusLine"] != tmpl["statusLine"]:
+        say("  note: this project already has its own statusLine, so plan usage is only known from other projects")
     if added:
         settings.parent.mkdir(parents=True, exist_ok=True)
         settings.write_text(json.dumps(cur, indent=2) + "\n")
