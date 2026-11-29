@@ -2,6 +2,17 @@
 
 All notable changes to WORKFLOW. Versions follow `MAJOR.MINOR.PATCH`. Each version is built on a `release/vX.Y.Z` branch, merged into `main` by pull request, and tagged `vX.Y.Z` (`git checkout v0.1.0` to go back).
 
+## [0.3.0] — in progress (branch `release/v0.3.0`, not merged yet)
+
+### Added
+- **Usage-saver mode**: reads the real Claude plan usage (5-hour and weekly) from Claude Code's status line, which `wf init` now sets per project.
+  - Four modes: normal, saver, critical, limit.
+  - Saver: cheaper models per role, one agent at a time, more free-LLM drafting.
+  - Critical/limit: the watchdog blocks new agents so work stops at a safe point. The supervisor saves the state and tells you the reset time.
+  - Plan limit hits are recorded with the `StopFailure` hook.
+  - Shown in the status line, the STATUS pane, the dashboard header and the hub. Thresholds can be set with `wf usage set`.
+- `wf usage` command.
+
 ## [0.2.0] — multi-project plugin
 
 ### Added

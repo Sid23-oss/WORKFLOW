@@ -64,6 +64,16 @@ History:
 - **Trust**: Claude Code ignores a project's `permissions.allow` until the user accepts the trust dialog for that folder. In headless tests, pass `--allowedTools` instead. Never accept the trust dialog for the user.
 - **Plugin MCP servers** load without an approval prompt. A project `.mcp.json` server needs the user's approval.
 
+## Usage-saver (v0.3.0)
+- The only official source of plan usage is the **status line** stdin JSON: `rate_limits.five_hour` / `rate_limits.seven_day` → `used_percentage` (0–100), `resets_at` (epoch seconds).
+  - It is there only for Pro/Max/Ultra, and only after the first API response in a session. A window drops out after its reset time.
+  - Hooks do **not** get usage data. `StopFailure` fires on API errors (matcher or error type includes `rate_limit`).
+  - Claude Code can auto-continue after a reset (`autoContinueAtUsageLimit`, `/rate-limit-options`). That is the user's setting to change, not ours.
+- `scripts/usage.py statusline` saves to `~/.workflow/usage.json` (account-wide, since all projects share one plan). `usage.mode()` returns normal / saver / critical / limit.
+- The watchdog blocks only **new Agent/Task calls** in critical or limit mode, so running work can still finish and save.
+- Headless `claude -p` runs don't run the status line. Simulate usage by piping status-line JSON into `wf usage statusline`.
+- The user has two Pro accounts. Automatically rotating accounts to get around limits was **declined** (likely against Anthropic's terms); the usage-saver is the chosen approach.
+
 ## How to test
 ```bash
 SB=<scratch>/t; export WF_HOME=$SB/home

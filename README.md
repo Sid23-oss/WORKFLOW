@@ -151,6 +151,29 @@ You tick which ones to install. They install at **local scope** (this project on
 
 All agents use `disallowedTools` instead of fixed tool lists, so they get every MCP tool. Read-only agents still can't edit, and no agent can start further agents.
 
+## Usage-saver (plan limits)
+
+Claude Pro/Max has a 5-hour limit and a weekly limit, **shared by all your projects**. The usage-saver gets more done per window and stops cleanly instead of failing mid-task.
+
+- **Where the numbers come from:** `wf init` sets a status line for the project. Claude Code passes it your real plan usage (5-hour and weekly %, plus reset times), and it is saved to `~/.workflow/usage.json`. You see it at the bottom of Claude, in the STATUS pane, in the dashboard header and on the hub.
+- **Modes:**
+
+| Mode | When | What the workflow does |
+|---|---|---|
+| normal | below the saver threshold | works as usual |
+| saver | 5h ≥ 60% or week ≥ 75% | opus roles run as sonnet, explorer/tester/docs as haiku, one agent at a time, a single final review, all drafting to free LLMs, short handoffs |
+| critical | 5h ≥ 85% or week ≥ 92% | starts no new agents (the watchdog blocks them), lets running ones finish, saves the state, tells you the reset time, and stops |
+| limit | the limit was hit | the same as critical, until the window resets |
+
+- **After a pause:** type `/workflow:run-goal` after the reset time. Or turn on Claude Code's own auto-continue (`/rate-limit-options`) and it resumes by itself.
+
+```bash
+wf usage                                  # usage, mode and the rules for that mode
+wf usage set saver=60 critical=85 week_saver=75 week_critical=92
+```
+
+Projects set up before v0.3.0 get the status line by running `wf init` again in the project (it only adds what is missing).
+
 ## Watchdog
 
 Runs on every tool call (PreToolUse hook) and pauses the run if:
@@ -212,7 +235,7 @@ hooks/hooks.json  event log, tokens, watchdog (no-op outside .workflow projects)
 .mcp.json         free-llm MCP server
 mcp/              free-llm-router (stdlib MCP server + providers.json)
 scripts/          common.py (paths), state, check_intake, prereqs, tool_setup, emit_event, watchdog,
-                  tokens, token_report, watch
+                  tokens, token_report, watch, usage (plan usage-saver)
 dashboard/        server.py (one per project) · hub.py · agents_api.py · index.html
 bin/wf            the command: setup · init · start · stop · list · hub · state · agents · tools · …
 terminal/         pane.sh (Terminator panes)
