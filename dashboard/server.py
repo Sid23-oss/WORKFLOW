@@ -121,7 +121,7 @@ class Handler(BaseHTTPRequestHandler):
                 "tokens": read_json(STATE / "tokens.json", {}),
                 "live": read_json(STATE / "agents_live.json", {}),
                 "paused": read_json(STATE / "PAUSED", None) if (STATE / "PAUSED").exists() else None,
-                "budget": budget(), "events": events, "offset": offset}
+                "budget": budget(), "events": events, "offset": offset, "usage": usage_info()}
         self._send(200, json.dumps(body, default=str))
 
     def stream(self, offset):
@@ -173,6 +173,12 @@ def mcp_servers():
     names = list(read_json(common.ENGINE / ".mcp.json", {}).get("mcpServers", {}))
     plugins = read_json(STATE / "tool_plan.json", {}).get("installed_by_workflow", [])
     return names + [f"plugin:{p}" for p in plugins]
+
+
+def usage_info():
+    import usage
+    u = usage.current()
+    return {"mode": usage.mode(u), "summary": usage.summary(u)}
 
 
 def budget():

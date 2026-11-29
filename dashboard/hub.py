@@ -29,13 +29,15 @@ main{padding:22px;display:grid;grid-template-columns:repeat(auto-fill,minmax(340
 .path{font:12px ui-monospace,monospace;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
 .empty{color:var(--muted);padding:40px}
 </style></head><body>
-<header><h1>Workflow hub</h1><span class="muted" id="n"></span></header>
+<header><h1>Workflow hub</h1><span class="muted" id="n"></span><span class="pill" id="plan" title="Claude plan usage, shared by all projects on this account">plan: …</span></header>
 <main id="list"><div class="empty">loading…</div></main>
 <script>
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 async function load(){
   const d=await (await fetch("/api/projects")).json();
   document.getElementById("n").textContent=d.projects.length+" running";
+  const pl=document.getElementById("plan"); pl.textContent="plan: "+d.usage.summary;
+  pl.className="pill "+({saver:"gate",critical:"paused",limit:"paused"}[d.usage.mode]||"");
   document.getElementById("list").innerHTML=d.projects.length?d.projects.map(p=>{
     const pct=Math.min(100,p.tokens/p.budget*100);
     return `<a class="card" href="http://localhost:${p.port}" target="_blank" rel="noopener">
@@ -107,7 +109,11 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/":
             return self.send(200, PAGE, "text/html")
         if self.path == "/api/projects":
-            return self.send(200, json.dumps({"projects": projects()}), "application/json")
+            import usage
+            u = usage.current()
+            return self.send(200, json.dumps({"projects": projects(),
+                                              "usage": {"mode": usage.mode(u), "summary": usage.summary(u)}}),
+                             "application/json")
         self.send(404, "not found", "text/plain")
 
 

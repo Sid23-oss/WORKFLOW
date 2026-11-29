@@ -118,6 +118,10 @@ def status():
         print(f"tokens {C[col]}{bar}{C['reset']} {used:,} / {budget:,}")
         wd = read_json(PAUSE, {}).get("reason") if PAUSE.exists() else None
         print(f"watchdog {C['red'] + 'PAUSED: ' + wd if wd else C['green'] + 'ok'}{C['reset']}")
+        import usage
+        um = usage.mode()
+        ucol = {"normal": "green", "saver": "yellow", "critical": "red", "limit": "red"}[um]
+        print(f"plan   {C[ucol]}{usage.summary()}{C['reset']}")
         live = [v["agent"] for v in read_json(STATE_DIR / "agents_live.json", {}).get("live", {}).values()]
         print(f"running now: {', '.join(live) or 'none'}")
         tasks = st.get("tasks") or {}

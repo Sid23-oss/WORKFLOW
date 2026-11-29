@@ -115,6 +115,7 @@
   </nav>
   <span class="goal" id="goal">No run yet: start one with /run-goal</span>
   <span class="pill" id="wd">watchdog: ok</span>
+  <span class="pill" id="plan" title="Claude plan usage (account-wide), from Claude Code's status line">plan: …</span>
   <div class="meter"><span>Claude tokens</span><div class="bar"><i id="tokbar"></i></div><span id="tok">0 / 0</span></div>
   <span class="pill" id="free">free-LLM: 0 calls</span>
   <span class="conn" id="conn">connecting…</span>
@@ -307,6 +308,7 @@ function handle(e, live) {
     case "tokens":
       for (const [n, t] of Object.entries(e.tokens || {})) { const a = agent(n); a.tokens = t; a.model = t.model; }
       S.tokens.total_budget_tokens = e.total; redraw = true; break;
+    case "usage": S.usage = {mode: e.mode, summary: (e.text || "").replace("usage mode → ", "")}; redraw = true; break;
     case "watchdog": S.paused = e.status === "paused" ? {reason: e.text} : null;
       agent("watchdog").status = e.status === "paused" ? "paused" : "idle";
       if (live) animate("watchdog", "supervisor", "--wait"); redraw = true; break;
@@ -349,6 +351,9 @@ function header() {
   wd.textContent = S.paused ? "watchdog: PAUSED" : "watchdog: ok";
   wd.className = "pill " + (S.paused ? "bad" : "good");
   wd.title = S.paused ? S.paused.reason : "budget, loop and timeout rules";
+  if (S.usage) { const p = $("plan"); p.textContent = "plan: " + S.usage.summary;
+    p.className = "pill " + ({normal: "good", saver: "", critical: "bad", limit: "bad"}[S.usage.mode] || "");
+    p.style.color = S.usage.mode === "saver" ? "var(--wait)" : ""; p.style.borderColor = S.usage.mode === "saver" ? "var(--wait)" : ""; }
   const cur = STAGES.indexOf(st.stage);
   $("pipeline").innerHTML = STAGES.map((s, i) => {
     const gate = s.startsWith("gate"), g = (st.gates || {})[s];
@@ -489,6 +494,7 @@ loadAgents().catch(() => {});
 async function boot() {
   const snap = await (await fetch("/api/snapshot")).json();
   if (snap.project) { document.title = "Workflow · " + snap.project.name; document.querySelector("header h1").textContent = snap.project.name; document.querySelector("header h1").title = snap.project.path; }
+  S.usage = snap.usage;
   S.state = snap.state || {}; S.tokens = snap.tokens || {}; S.budget = snap.budget || 1500000; S.paused = snap.paused;
   for (const [n, t] of Object.entries(S.tokens.agents || {})) { const a = agent(n); a.tokens = t; a.model = t.model; }
   (S.state.roster || []).forEach(agent);
@@ -509,7 +515,7 @@ async function boot() {
     if (S.sel) detail();
   };
   setInterval(async () => {  // budget can change on resume --budget
-    try { const s = await (await fetch("/api/snapshot")).json(); S.budget = s.budget; S.paused = s.paused; header(); } catch {}
+    try { const s = await (await fetch("/api/snapshot")).json(); S.budget = s.budget; S.paused = s.paused; S.usage = s.usage; header(); } catch {}
   }, 15000);
 }
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
