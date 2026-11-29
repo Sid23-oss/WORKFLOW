@@ -1,20 +1,42 @@
-"""Read / edit / create / switch off agent definitions in .claude/agents/ (used by server.py).
-Claude Code picks up changes for the next agent it starts (no restart needed)."""
+"""Agent definitions for one project (used by server.py and `wf agents`).
+
+  plugin defaults   ENGINE/agents/<name>.md          → Claude sees them as  workflow:<name>
+  project override  PROJECT/.claude/agents/<name>.md → Claude sees it as    <name>
+  project-only      PROJECT/.claude/agents/<new>.md  (a new role made for this project)
+  switched off      PROJECT/.workflow/agents_off.json (the supervisor skips these)
+
+Editing a plugin agent in the dashboard writes a project override, so other projects keep
+the default. "Revert" deletes the override (a backup is kept). Claude Code picks up changes
+for the next agent it starts.
+"""
+import json
 import re
+import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-AGENTS = ROOT / ".claude" / "agents"
-BACKUPS = ROOT / "state" / "agent_backups"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import common  # noqa: E402
+
+BASE = common.ENGINE / "agents"
+PLUGIN = "workflow"
 NAME_RX = re.compile(r"^[a-z][a-z0-9-]{1,40}$")
 MODELS = {"haiku", "sonnet", "opus", "fable", "inherit"}
 TOOL_RX = re.compile(r"^[A-Za-z0-9_*().:/ \-]+$")
-READONLY_NOTE = "Edit, NotebookEdit, Agent"
 
 
 class Bad(ValueError):
     pass
+
+
+def proj_dir():
+    if not common.is_project():
+        raise Bad("not inside a workflow project (run `wf init` first)")
+    return common.PROJECT / ".claude" / "agents"
+
+
+def off_file():
+    return common.DATA / "agents_off.json"
 
 
 def parse(text):
@@ -35,24 +57,31 @@ def render(meta, body):
     return "---\n" + "\n".join(f"{k}: {meta[k]}" for k in keys) + "\n---\n" + body.strip() + "\n"
 
 
-def path_of(name, enabled=True):
-    return AGENTS / (f"{name}.md" if enabled else f"{name}.md.off")
+def _info(path, source, off):
+    meta, body = parse(path.read_text(errors="replace"))
+    name = meta.get("name") or path.stem
+    blocked = [t.strip() for t in meta.get("disallowedTools", "").split(",") if t.strip()]
+    allowed = [t.strip() for t in meta.get("tools", "").split(",") if t.strip()]
+    mcp = ("only: " + ", ".join(t for t in allowed if t.startswith("mcp__"))) if allowed else "all MCP servers"
+    return {"name": name, "source": source, "use_as": f"{PLUGIN}:{name}" if source == "plugin" else name,
+            "enabled": name not in off, "description": meta.get("description", ""),
+            "model": meta.get("model", "inherit"), "disallowedTools": blocked, "tools": allowed, "mcp": mcp,
+            "can_edit_code": "Edit" not in blocked and (not allowed or "Edit" in allowed),
+            "body": body, "file": str(path)}
 
 
 def list_agents():
-    out = []
-    for f in sorted(AGENTS.glob("*.md")) + sorted(AGENTS.glob("*.md.off")):
-        meta, body = parse(f.read_text(errors="replace"))
-        name = meta.get("name") or f.name.split(".")[0]
-        blocked = [t.strip() for t in meta.get("disallowedTools", "").split(",") if t.strip()]
-        allowed = [t.strip() for t in meta.get("tools", "").split(",") if t.strip()]
-        mcp = ("only: " + ", ".join(t for t in allowed if t.startswith("mcp__"))) if allowed else \
-              ("none" if any(b in ("mcp__*",) for b in blocked) else "all MCP servers")
-        out.append({"name": name, "file": f.name, "enabled": f.suffix == ".md",
-                    "description": meta.get("description", ""), "model": meta.get("model", "inherit"),
-                    "disallowedTools": blocked, "tools": allowed, "mcp": mcp,
-                    "can_edit_code": "Edit" not in blocked and (not allowed or "Edit" in allowed),
-                    "body": body, "mtime": f.stat().st_mtime})
+    off = set(json.loads(off_file().read_text())) if off_file().exists() else set()
+    pdir = common.PROJECT / ".claude" / "agents" if common.is_project() else None
+    out, seen = [], set()
+    for f in sorted(BASE.glob("*.md")):
+        over = pdir / f.name if pdir else None
+        out.append(_info(over, "override", off) if over and over.exists() else _info(f, "plugin", off))
+        seen.add(f.stem)
+    if pdir and pdir.is_dir():
+        for f in sorted(pdir.glob("*.md")):
+            if f.stem not in seen:
+                out.append(_info(f, "project", off))
     return out
 
 
@@ -70,47 +99,79 @@ def _check(name, description, model, disallowed, body):
         raise Bad("instructions: 1-30000 chars")
 
 
+def _backup(path, name):
+    if path.exists():
+        b = common.STATE_DIR / "agent_backups"
+        b.mkdir(parents=True, exist_ok=True)
+        (b / f"{name}-{int(time.time())}.md").write_text(path.read_text())
+
+
 def save(name, description, model, disallowed, body):
+    """Save for THIS project only (a plugin agent becomes a project override)."""
     disallowed = [t.strip() for t in disallowed if t.strip()]
     _check(name, description, model, disallowed, body)
-    target = path_of(name, True) if path_of(name, True).exists() or not path_of(name, False).exists() \
-        else path_of(name, False)
-    meta = {}
-    if target.exists():
-        old = target.read_text()
-        BACKUPS.mkdir(parents=True, exist_ok=True)
-        (BACKUPS / f"{name}-{int(time.time())}.md").write_text(old)
-        meta, _ = parse(old)
+    pdir = proj_dir()
+    pdir.mkdir(parents=True, exist_ok=True)
+    target = pdir / f"{name}.md"
+    src = target if target.exists() else BASE / f"{name}.md"
+    meta = parse(src.read_text())[0] if src.exists() else {}
+    _backup(target, name)
     meta.update({"name": name, "description": description, "model": model,
                  "disallowedTools": ", ".join(disallowed)})
-    meta.pop("tools", None) if "tools" in meta and not meta["tools"] else None
+    if not meta.get("tools"):
+        meta.pop("tools", None)
     target.write_text(render(meta, body))
-    return target.name
+    return str(target)
+
+
+def revert(name):
+    """Drop this project's override; the plugin default is used again."""
+    target = proj_dir() / f"{name}.md"
+    if not (BASE / f"{name}.md").exists():
+        raise Bad(f"{name} is not a plugin agent; nothing to revert to")
+    if not target.exists():
+        raise Bad(f"{name} has no override in this project")
+    _backup(target, name)
+    target.unlink()
+    return f"{PLUGIN}:{name}"
 
 
 def create(name, base):
-    if path_of(name, True).exists() or path_of(name, False).exists():
+    if not NAME_RX.match(name or ""):
+        raise Bad("name: 2-41 chars, lowercase letters, digits and '-', starting with a letter")
+    if any(a["name"] == name for a in list_agents()):
         raise Bad(f"an agent named {name} already exists")
     src = next((a for a in list_agents() if a["name"] == base), None)
     if base and not src:
         raise Bad(f"no agent named {base} to copy")
     if src:
-        body = src["body"]
-        desc = f"(new role based on {base}) Describe when the supervisor should use this agent."
-        return save(name, desc, src["model"], src["disallowedTools"], body)
+        return save(name, f"(new role based on {base}) Describe when the supervisor should use this agent.",
+                    src["model"], src["disallowedTools"], src["body"])
     body = ("You are a <role>. Describe the job, the rules, and what 'done' means.\n\n"
-            "## Handoff protocol\n- Read `state/handoffs/<TASK>.in.md` first.\n"
-            "- Write `state/handoffs/<TASK>.out.md` (max 40 lines) when finished.\n"
+            "## Handoff protocol\n- Read `.workflow/state/handoffs/<TASK>.in.md` first.\n"
+            "- Write `.workflow/state/handoffs/<TASK>.out.md` (max 40 lines) when finished.\n"
             "- Reply to the supervisor in max 8 lines: done / blocked / failed + reason + path.\n")
     return save(name, "Describe when the supervisor should use this agent.", "sonnet", ["Agent"], body)
 
 
 def toggle(name, enabled):
-    on, off = path_of(name, True), path_of(name, False)
-    if enabled and off.exists():
-        off.rename(on)
-    elif not enabled and on.exists():
-        on.rename(off)
-    elif not on.exists() and not off.exists():
+    if not any(a["name"] == name for a in list_agents()):
         raise Bad(f"no agent named {name}")
+    proj_dir()
+    off = set(json.loads(off_file().read_text())) if off_file().exists() else set()
+    (off.discard if enabled else off.add)(name)
+    off_file().write_text(json.dumps(sorted(off)))
     return enabled
+
+
+def table():
+    """What the supervisor reads (wf agents): which subagent_type to use for each role."""
+    lines = [f"{'agent':<22}{'use subagent_type':<32}{'source':<10}{'model':<9}status"]
+    for a in list_agents():
+        lines.append(f"{a['name']:<22}{a['use_as']:<32}{a['source']:<10}{a['model']:<9}"
+                     f"{'on' if a['enabled'] else 'OFF (do not use)'}")
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    print(table())
