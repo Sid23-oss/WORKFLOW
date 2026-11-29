@@ -85,8 +85,13 @@ def handle(data):
     block_msg = None
 
     if ev == "UserPromptSubmit":
-        append_event({"kind": "message", "from": "human", "to": "supervisor", "agent": "human",
-                      "text": short(data.get("prompt", ""), 300)})
+        prompt = data.get("prompt", "")
+        if prompt.lstrip().startswith(("<task-notification>", "<system-reminder>")):
+            # Claude Code's own notices (e.g. a background agent finished), not the human typing
+            append_event({"kind": "note", "agent": "supervisor", "text": "background task update"})
+        else:
+            append_event({"kind": "message", "from": "human", "to": "supervisor", "agent": "human",
+                          "text": short(prompt, 300)})
 
     elif ev == "PreToolUse" and tool in AGENT_TOOLS:
         target = tin.get("subagent_type") or "general-purpose"
@@ -116,6 +121,14 @@ def handle(data):
                 resp = content
             report(live, key, target, short(resp, 600), live["live"].pop(key, None) if key else None)
         refresh_tokens = True
+
+    elif ev == "PreToolUse" and tool == "SendMessage":
+        # supervisor passing a message to a running agent (e.g. the human's "[to developer] ...")
+        src = who(data, live)
+        to = str(tin.get("to", ""))
+        to = live["names"].get(to, to)
+        append_event({"kind": "message", "from": src, "to": to, "agent": src,
+                      "text": short(tin.get("message") or tin.get("summary") or "", 300)})
 
     elif ev == "PreToolUse":
         src = who(data, live)

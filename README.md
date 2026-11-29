@@ -8,21 +8,64 @@ It is a multi-agent SDLC pipeline on Claude Code. Claude Code is the supervisor:
 
 ```bash
 cd WORKFLOW
-cp .env.example .env              # optional: add free LLM keys
-python3 dashboard/server.py       # agent map → http://localhost:8765 (leave it running)
-claude --add-dir /path/to/your/code-repo   # open Claude HERE (the control room), with access to your code repo
+cp .env.example .env     # optional: add free LLM keys
+./workflow.sh            # starts the dashboard + opens the split Terminator window
 ```
+
+`./workflow.sh` starts the agent map at http://localhost:8765 in the background, then opens Terminator split into 5 panes:
+
+```
+┌───────────────────────────┬──────────────────────────────┐
+│ MAIN CLAUDE               │ AGENTS: each agent's status,  │
+│ the only place you type,  │ task and last actions         │
+│ approve, log in and answer├──────────────────────────────┤
+│ the gates                 │ STREAM: every message and     │
+│                           │ tool call, live               │
+│ (opened with --add-dir    ├───────────────┬──────────────┤
+│  for every repo in        │ STATUS: stage,│ HELP: how to │
+│  resources.md)            │ tokens, guard │ steer agents │
+└───────────────────────────┴───────────────┴──────────────┘
+```
+
+The views only read the event log, so they cost **no tokens**. You can also run them anywhere:
+- `bin/watch stream`
+- `bin/watch board`
+- `bin/watch status`
+- `bin/watch agent developer`
+
+Without Terminator: `./workflow.sh --no-term` starts only the dashboard, then run `claude --add-dir <repo>` yourself.
 
 **First start only** (one-time clicks that Claude Code asks of you, for security):
 - **Trust this folder** when asked. Until you do, Claude Code ignores the project's permission rules (for example the free-LLM tool allow-list).
 - **Approve the `free-llm` MCP server** when asked (or later with `/mcp`).
 
-Then, in Claude Code:
+Then, in the main Claude pane:
 
 1. `/intake`: fill `intake/profile.md` (once), then `goal.md` and `resources.md`. You can also edit the files by hand.
 2. `/run-goal`: runs the whole pipeline and stops at the 3 human gates. Say `continue` (or `/run-goal`) to resume at any time. The state lives in `state/state.json`.
 
 Open Claude in this WORKFLOW folder, not in your code repo. The code repo's path goes in `intake/resources.md` (`local_path:`). Free LLM keys are optional: without them, Claude does all the work.
+
+## Steering one agent while it works
+
+Type this in the **main Claude pane**:
+
+```
+[to developer] use int8 calibration, not fp16
+```
+
+The supervisor forwards it to the running agent with SendMessage (tested: the agent receives it mid-task), or puts it in that agent's next handoff if it isn't running. In the dashboard, click an agent and use **Steer this agent**: it copies the line for you to paste into the main window.
+
+Why only through the main window? Agents rightly ignore instructions that appear inside tool output, because that is how prompt injection works. Nothing is allowed to type into the main window for you either, or an agent could approve its own permission prompts. So you stay the only approver.
+
+## Agents tab (view, edit, create, switch off)
+
+The dashboard's **Agents** tab shows every agent: its role, model, MCP access, whether it can edit code, and its blocked tools. From there you can:
+- **Edit:** change the role line, model, blocked tools or instructions.
+- **Create agent:** start from a blank role or a copy of an existing agent.
+- **Switch off / on:** the file is renamed to `.md.off`.
+
+Changes are saved to `.claude/agents/` and Claude Code uses them for the **next** agent it starts, with no restart. The previous version is kept in `state/agent_backups/`. The page only accepts changes from itself: localhost only, with a per-start secret token.
 
 ## The pipeline
 
@@ -102,7 +145,9 @@ intake/        your input templates: profile, goal, resources, human_feedback, p
 .claude/       agents/ (8 core + 4 domain packs), skills/ (run-goal, intake), settings.json (hooks, permissions)
 .mcp.json      registers the free-llm MCP server
 mcp/           free-llm-router (stdlib MCP server + providers.json)
-scripts/       state.py, check_intake.py, prereqs.py, emit_event.py (hooks), watchdog.py, tokens.py, token_report.py
-dashboard/     server.py + index.html (agent map, communication stream, click an agent for details)
+scripts/       state.py, check_intake.py, prereqs.py, tool_setup.py, emit_event.py (hooks), watchdog.py,
+               tokens.py, token_report.py, watch.py (terminal views)
+workflow.sh    launcher: dashboard + Terminator layout (terminal/pane.sh); bin/watch
+dashboard/     server.py + agents_api.py + index.html (agent map, stream, agent details, Agents editor tab)
 state/         run state, events.jsonl, handoffs, reports (git-ignored)
 ```

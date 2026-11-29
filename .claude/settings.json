@@ -14,7 +14,8 @@
       "Bash(python3 scripts/tool_setup.py plan:*)",
       "mcp__free-llm__draft",
       "mcp__free-llm__summarize",
-      "mcp__free-llm__triage_logs"
+      "mcp__free-llm__triage_logs",
+      "Bash(python3 scripts/watch.py:*)"
     ],
     "deny": [
       "Read(./.env)",

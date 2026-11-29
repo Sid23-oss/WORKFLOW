@@ -1,0 +1,3 @@
+#!/bin/sh
+# watch stream | board | status | agent <name>: live views (zero tokens)
+exec python3 "$(dirname "$(readlink -f "$0")")/../scripts/watch.py" "$@"

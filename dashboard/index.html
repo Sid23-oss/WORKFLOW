@@ -78,11 +78,41 @@
   #stream .head { position: sticky; top: 0; background: var(--panel); display: flex; gap: 10px; padding: 6px 14px; border-bottom: 1px solid var(--line); font-family: system-ui, sans-serif; align-items: center; }
   #stream .head label { color: var(--muted); font-size: 12px; }
   .empty { color: var(--muted); padding: 30px; text-align: center; }
+  [hidden] { display: none !important; }
+  nav.tabs { display: flex; gap: 4px; }
+  nav.tabs button { font: inherit; padding: 4px 14px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer; }
+  nav.tabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #agentsView { overflow: auto; padding: 20px; }
+  #agentsView .bar2 { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
+  #agentsView .hint { color: var(--muted); font-size: 13px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .card.off { opacity: .55; }
+  .card h3 { margin: 0; font-size: 15px; display: flex; gap: 8px; align-items: center; }
+  .card .role { font-size: 13px; color: var(--muted); }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+  .chip.warn { color: var(--wait); border-color: var(--wait); }
+  .chip.ok { color: var(--done); border-color: var(--done); }
+  .card .row2 { display: flex; gap: 8px; margin-top: auto; }
+  button.btn { font: inherit; font-size: 13px; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }
+  button.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  form.edit { display: grid; gap: 10px; background: var(--panel); border: 1px solid var(--accent); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  form.edit label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+  form.edit input, form.edit select, form.edit textarea, .steer textarea { font: 13px/1.4 var(--mono); padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  form.edit textarea { min-height: 260px; }
+  .msg { font-size: 13px; }
+  .msg.err { color: var(--block); } .msg.good { color: var(--done); }
+  .steer textarea { width: 100%; min-height: 54px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Agent map</h1>
+  <h1>Workflow</h1>
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="tabMap" aria-selected="true">Map</button>
+    <button role="tab" id="tabAgents" aria-selected="false">Agents</button>
+  </nav>
   <span class="goal" id="goal">No run yet: start one with /run-goal</span>
   <span class="pill" id="wd">watchdog: ok</span>
   <div class="meter"><span>Claude tokens</span><div class="bar"><i id="tokbar"></i></div><span id="tok">0 / 0</span></div>
@@ -107,6 +137,20 @@
     <div id="rows"></div>
   </section>
 </main>
+<section id="agentsView" hidden>
+  <div class="bar2">
+    <b>Agent roles</b>
+    <span class="hint">Changes are saved to .claude/agents/ and used for the next agent the supervisor starts (no restart). The old version is kept in state/agent_backups/.</span>
+  </div>
+  <div class="bar2">
+    <input id="newName" placeholder="new-agent-name" aria-label="New agent name" style="font:13px var(--mono);padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)">
+    <select id="newBase" aria-label="Start from" style="font:13px var(--mono);padding:5px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)"></select>
+    <button class="btn primary" id="newBtn">Create agent</button>
+    <span class="msg" id="newMsg"></span>
+  </div>
+  <div id="editHost"></div>
+  <div class="cards" id="cards"></div>
+</section>
 
 <script>
 const STAGES = ["intake","prereqs","plan","gate1_plan_approval","build","auto_test","gate2_human_review","fix","polish","gate3_deploy_approval","deploy","retro","done"];
@@ -225,7 +269,12 @@ function handle(e, live) {
   let redraw = false;
   switch (e.kind) {
     case "run": Object.values(S.agents).forEach(a => { if (!FIXED[a.name]) a.status = "idle"; }); break;
-    case "message": push(agent("supervisor"), "msgs", {ts, dir: "in", peer: "human", text: e.text}); agent("supervisor").status = "running"; if (live) animate("human", "supervisor", "--human"); redraw = true; break;
+    case "message": {
+      const f = agent(e.from || "human"), t = agent(e.to || "supervisor");
+      push(t, "msgs", {ts, dir: "in", peer: f.name, text: e.text});
+      if (f.name !== "human") push(f, "msgs", {ts, dir: "out", peer: t.name, text: e.text});
+      if (t.name === "supervisor") t.status = "running";
+      if (live) animate(f.name, t.name, "--human"); redraw = true; break; }
     case "delegate": {
       const t = agent(to); const f = agent(from === "subagents" ? "supervisor" : from);
       if (to === "free-llm") { f.usedFree = true; t.status = "running"; t.task = e.text; }
@@ -332,7 +381,14 @@ function detail() {
       <b>model</b><span>${esc(a.model || (a.name === "watchdog" ? "none (script)" : "—"))}</span>
       <b>tokens</b><span>${t ? `${fmt(t.budget_tokens)} (+${fmt(t.cache_read)} cache read)` : "—"}</span>
       <b>tasks</b><span>${tasks.map(([id, x]) => `${esc(id)} ${esc(x.status)}`).join(", ") || "—"}</span>
+      ${(() => { const d = DEFS[a.name]; return d ? `<b>role</b><span>${esc(d.description)}</span>
+      <b>MCP</b><span>${esc(d.mcp)}</span><b>blocked</b><span>${esc(d.disallowedTools.join(", ") || "nothing")}</span>` : ""; })()}
     </div>
+    ${DEFS[a.name] ? `<p><button class="btn" id="editThis">Edit this agent</button></p>` : ""}
+    ${FIXED[a.name] && a.name !== "supervisor" ? "" : `<div class="steer"><h3>Steer this agent</h3>
+      <textarea id="steerText" placeholder="e.g. use int8 calibration, not fp16"></textarea>
+      <p><button class="btn primary" id="steerCopy">Copy for main window</button> <span class="msg" id="steerMsg"></span></p>
+      <div class="hint" style="font-size:12px;color:var(--muted)">Paste it into the main Claude window. Only what you type there is trusted, so the supervisor forwards it to ${esc(a.name)}.</div></div>`}
     ${files.length ? `<h3>Files</h3><div>${files.map(f => `<a class="file" data-f="${esc(f)}">${esc(f.split("/").pop())}</a>`).join("")}</div><pre class="doc" id="doc" hidden></pre>` : ""}
     <h3>Messages</h3>
     <div class="list">${a.msgs.slice(-25).reverse().map(m => `<div><span class="t">${time(m.ts)} ${m.dir === "in" ? "← " : "→ "}${esc(m.peer)}</span>${esc(m.text)}${m.prompt ? `<br><span class="t">prompt:</span> ${esc(m.prompt)}` : ""}</div>`).join("") || "<div>none yet</div>"}</div>
@@ -342,7 +398,89 @@ function detail() {
     const r = await fetch("/api/file?path=" + encodeURIComponent(el.dataset.f));
     const doc = $("doc"); doc.hidden = false; doc.textContent = el.dataset.f + "\n\n" + await r.text();
   });
+  if ($("editThis")) $("editThis").onclick = () => { showTab("agents"); editAgent(a.name); };
+  if ($("steerCopy")) $("steerCopy").onclick = async () => {
+    const txt = $("steerText").value.split(/\s+/).join(" ").trim();
+    if (!txt) return;
+    const line = a.name === "supervisor" ? txt : `[to ${a.name}] ${txt}`;
+    try { await navigator.clipboard.writeText(line); $("steerMsg").textContent = "copied: paste it in the main Claude window"; $("steerMsg").className = "msg good"; }
+    catch { $("steerMsg").textContent = "type this in the main window: " + line; $("steerMsg").className = "msg"; }
+  };
 }
+
+/* ---------- Agents tab: view / edit / create / switch off ---------- */
+const TOKEN = document.querySelector('meta[name="wf-token"]')?.content || "";
+let DEFS = {}, MODELS = [];
+async function post(path, body) {
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-WF-Token": TOKEN}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({ok: false, error: "HTTP " + r.status}));
+  if (!j.ok) throw new Error(j.error || "failed");
+  return j.result;
+}
+async function loadAgents() {
+  const j = await (await fetch("/api/agents")).json();
+  DEFS = Object.fromEntries(j.agents.map(a => [a.name, a])); MODELS = j.models;
+  $("newBase").innerHTML = `<option value="">blank role</option>` + j.agents.map(a => `<option value="${esc(a.name)}">copy of ${esc(a.name)}</option>`).join("");
+  $("cards").innerHTML = j.agents.map(a => {
+    const live = S.agents[a.name];
+    return `<div class="card ${a.enabled ? "" : "off"}">
+      <h3>${esc(a.name)} ${live && live.status === "running" ? `<span class="chip" style="color:var(--run);border-color:var(--run)">running</span>` : ""}</h3>
+      <div class="role">${esc(a.description)}</div>
+      <div class="chips"><span class="chip">model: ${esc(a.model)}</span>
+        <span class="chip ok">MCP: ${esc(a.mcp)}</span>
+        <span class="chip ${a.can_edit_code ? "" : "warn"}">${a.can_edit_code ? "can edit code" : "read-only on code"}</span>
+        ${a.disallowedTools.length ? `<span class="chip">blocked: ${esc(a.disallowedTools.join(", "))}</span>` : ""}</div>
+      <div class="row2"><button class="btn" data-edit="${esc(a.name)}">Edit</button>
+        <button class="btn" data-toggle="${esc(a.name)}" data-on="${a.enabled ? 0 : 1}">${a.enabled ? "Switch off" : "Switch on"}</button></div>
+    </div>`; }).join("");
+  $("cards").querySelectorAll("[data-edit]").forEach(b => b.onclick = () => editAgent(b.dataset.edit));
+  $("cards").querySelectorAll("[data-toggle]").forEach(b => b.onclick = async () => {
+    try { await post("/api/agents/toggle", {name: b.dataset.toggle, enabled: b.dataset.on === "1"}); loadAgents(); }
+    catch (e) { alertBox(e.message); } });
+  if (S.sel) detail();
+}
+function alertBox(text) { $("editHost").innerHTML = `<p class="msg err">${esc(text)}</p>`; }
+function editAgent(name) {
+  const a = DEFS[name]; if (!a) return;
+  const models = [...new Set([...MODELS, a.model])];
+  $("editHost").innerHTML = `<form class="edit" id="editForm">
+    <b>Editing ${esc(a.name)}</b>
+    <label>When should the supervisor use this agent? (one line)<input name="description" value="${esc(a.description)}"></label>
+    <label>Model<select name="model">${models.map(m => `<option ${m === a.model ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></label>
+    <label>Blocked tools (comma separated; Agent stops it from starting more agents; add Edit, NotebookEdit to make it read-only on code)
+      <input name="blocked" value="${esc(a.disallowedTools.join(", "))}"></label>
+    <label>Instructions<textarea name="body">${esc(a.body)}</textarea></label>
+    <div><button class="btn primary" type="submit">Save</button> <button class="btn" type="button" id="cancelEdit">Cancel</button> <span class="msg" id="editMsg"></span></div>
+  </form>`;
+  $("cancelEdit").onclick = () => $("editHost").innerHTML = "";
+  $("editForm").onsubmit = async ev => {
+    ev.preventDefault();
+    const f = ev.target;
+    try {
+      await post("/api/agents/save", {name: a.name, description: f.description.value, model: f.model.value,
+        disallowedTools: f.blocked.value.split(","), body: f.body.value});
+      $("editMsg").textContent = "saved: used for the next run of this agent"; $("editMsg").className = "msg good";
+      loadAgents();
+    } catch (e) { $("editMsg").textContent = e.message; $("editMsg").className = "msg err"; }
+  };
+  $("editHost").scrollIntoView({behavior: "smooth"});
+}
+$("newBtn").onclick = async () => {
+  const name = $("newName").value.trim();
+  try { await post("/api/agents/new", {name, base: $("newBase").value}); $("newMsg").textContent = "created"; $("newMsg").className = "msg good";
+        $("newName").value = ""; await loadAgents(); editAgent(name); }
+  catch (e) { $("newMsg").textContent = e.message; $("newMsg").className = "msg err"; }
+};
+function showTab(which) {
+  const agents = which === "agents";
+  $("tabMap").setAttribute("aria-selected", String(!agents)); $("tabAgents").setAttribute("aria-selected", String(agents));
+  document.querySelector("main").hidden = agents; $("pipeline").hidden = agents; $("agentsView").hidden = !agents;
+  document.body.style.gridTemplateRows = agents ? "auto minmax(0, 1fr)" : "";
+  if (agents) loadAgents();
+}
+$("tabMap").onclick = () => showTab("map");
+$("tabAgents").onclick = () => showTab("agents");
+loadAgents().catch(() => {});
 
 async function boot() {
   const snap = await (await fetch("/api/snapshot")).json();

@@ -9,6 +9,7 @@ GET /api/stream     Server-Sent Events: new lines of state/events.jsonl as they 
 GET /api/file?path= read a file under state/ or intake/ (handoffs, plan, reports)
 """
 import json
+import secrets
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -20,6 +21,12 @@ ROOT = HERE.parent
 STATE = ROOT / "state"
 EVENTS = STATE / "events.jsonl"
 SNAPSHOT_EVENTS = 1500
+TOKEN = secrets.token_hex(16)  # new each start; only pages served by this server know it
+PORT = 8765
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(ROOT / "scripts"))
+import agents_api  # noqa: E402
+
 ALLOWED_DIRS = [(ROOT / "state").resolve(), (ROOT / "intake").resolve()]
 
 
@@ -43,10 +50,22 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _host_ok(self):
+        # blocks DNS-rebinding: only localhost names may talk to this server
+        host = (self.headers.get("Host") or "").split(":")[0]
+        return host in ("localhost", "127.0.0.1", "[::1]")
+
     def do_GET(self):
+        if not self._host_ok():
+            return self._send(403, '{"error":"bad host"}')
         url = urlparse(self.path)
         if url.path == "/":
-            return self._send(200, (HERE / "index.html").read_bytes(), "text/html")
+            html = (HERE / "index.html").read_text().replace(
+                "</head>", f'<meta name="wf-token" content="{TOKEN}">\n</head>', 1)
+            return self._send(200, html, "text/html")
+        if url.path == "/api/agents":
+            return self._send(200, json.dumps({"agents": agents_api.list_agents(), "models": sorted(agents_api.MODELS),
+                                               "mcp_servers": mcp_servers()}))
         if url.path == "/api/snapshot":
             return self.snapshot()
         if url.path == "/api/stream":
@@ -55,6 +74,31 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/file":
             return self.file(parse_qs(url.query).get("path", [""])[0])
         self._send(404, '{"error":"not found"}')
+
+    def do_POST(self):
+        # writes need: a localhost Host, a same-origin Origin (if sent), and the page's secret token
+        origin = self.headers.get("Origin")
+        if (not self._host_ok() or self.headers.get("X-WF-Token") != TOKEN
+                or (origin and origin not in (f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"))):
+            return self._send(403, '{"error":"forbidden"}')
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > 100_000:
+                raise agents_api.Bad("request too large")
+            body = json.loads(self.rfile.read(n) or b"{}")
+            path = urlparse(self.path).path
+            if path == "/api/agents/save":
+                res = agents_api.save(body.get("name", ""), body.get("description", "").strip(), body.get("model", ""),
+                                      body.get("disallowedTools", []), body.get("body", ""))
+            elif path == "/api/agents/new":
+                res = agents_api.create(body.get("name", ""), body.get("base", ""))
+            elif path == "/api/agents/toggle":
+                res = agents_api.toggle(body.get("name", ""), bool(body.get("enabled")))
+            else:
+                return self._send(404, '{"error":"not found"}')
+            self._send(200, json.dumps({"ok": True, "result": res}))
+        except (agents_api.Bad, ValueError) as e:
+            self._send(400, json.dumps({"ok": False, "error": str(e)}))
 
     def snapshot(self):
         events, offset = [], 0
@@ -118,6 +162,12 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, p.read_text(errors="replace")[:200_000], "text/plain")
 
 
+def mcp_servers():
+    names = list(read_json(ROOT / ".mcp.json", {}).get("mcpServers", {}))
+    plugins = read_json(STATE / "tool_plan.json", {}).get("installed_by_workflow", [])
+    return names + [f"plugin:{p}" for p in plugins]
+
+
 def budget():
     st = read_json(STATE / "state.json", {})
     if st.get("token_budget"):
@@ -132,7 +182,8 @@ def budget():
 
 
 def main():
-    port = int(sys.argv[sys.argv.index("--port") + 1]) if "--port" in sys.argv else 8765
+    global PORT
+    port = PORT = int(sys.argv[sys.argv.index("--port") + 1]) if "--port" in sys.argv else 8765
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     srv.daemon_threads = True
     print(f"agent map → http://localhost:{port}  (Ctrl+C to stop)")
