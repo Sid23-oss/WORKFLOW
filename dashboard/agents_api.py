@@ -39,22 +39,122 @@ def off_file():
     return common.DATA / "agents_off.json"
 
 
+LIST_KEYS = {"skills"}
+
+
 def parse(text):
+    """Simple frontmatter: `key: value` lines, plus YAML lists (`key:` then `  - item`) for skills."""
     m = re.match(r"^---\n(.*?)\n---\n?(.*)$", text, re.S)
     if not m:
         return {}, text
-    meta = {}
+    meta, last = {}, None
     for line in m.group(1).splitlines():
-        if ":" in line:
+        item = re.match(r"^\s+-\s+(.+)$", line)
+        if item and last:
+            if not isinstance(meta.get(last), list):
+                meta[last] = []
+            meta[last].append(item.group(1).strip().strip('"').strip("'"))
+        elif ":" in line:
             k, v = line.split(":", 1)
-            meta[k.strip()] = v.strip()
+            last = k.strip()
+            v = v.strip()
+            if last in LIST_KEYS and v:  # inline form: skills: a, b  or  [a, b]
+                v = [x.strip().strip('"').strip("'") for x in v.strip("[]").split(",") if x.strip()]
+            meta[last] = v
     return meta, m.group(2).lstrip("\n")
 
 
 def render(meta, body):
-    order = ["name", "description", "model", "disallowedTools", "tools"]
+    order = ["name", "description", "model", "disallowedTools", "tools", "skills"]
     keys = [k for k in order if meta.get(k)] + [k for k in meta if k not in order and meta[k]]
-    return "---\n" + "\n".join(f"{k}: {meta[k]}" for k in keys) + "\n---\n" + body.strip() + "\n"
+    lines = []
+    for k in keys:
+        v = meta[k]
+        if isinstance(v, list):
+            lines.append(f"{k}:")
+            lines += [f"  - {x}" for x in v]
+        else:
+            lines.append(f"{k}: {v}")
+    return "---\n" + "\n".join(lines) + "\n---\n" + body.strip() + "\n"
+
+
+# ---------------------------------------------------------------- skills
+def skill_dirs():
+    """Where a skill named in an agent's `skills:` list can come from, in Claude's order of use."""
+    dirs = []
+    if common.is_project():
+        dirs.append(("project", common.PROJECT / ".claude" / "skills"))
+    dirs.append(("user", Path.home() / ".claude" / "skills"))
+    return dirs
+
+
+def find_skill(name):
+    """Path to SKILL.md for a skill name (project/user skills, or plugin:skill from installed plugins)."""
+    if ":" in name:
+        plugin, skill = name.split(":", 1)
+        for pl, root in installed_plugin_roots():
+            if pl == plugin and (root / "skills" / skill / "SKILL.md").exists():
+                return root / "skills" / skill / "SKILL.md", f"plugin {pl}"
+        return None, "missing"
+    for where, d in skill_dirs():
+        f = d / name / "SKILL.md"
+        if f.exists():
+            return f, where
+    return None, "missing"
+
+
+def list_skills():
+    """Project skills, with which agents preload them."""
+    out = []
+    users = {}
+    for a in list_agents():
+        for sk in a["skills"]:
+            users.setdefault(sk, []).append(a["name"])
+    seen = set()
+    for where, d in skill_dirs():
+        if not d.is_dir():
+            continue
+        for f in sorted(d.glob("*/SKILL.md")):
+            name = f.parent.name
+            if name in seen:
+                continue
+            seen.add(name)
+            meta, body = parse(f.read_text(errors="replace"))
+            out.append({"name": name, "where": where, "description": meta.get("description", ""),
+                        "lines": body.count("\n") + 1, "used_by": users.get(name, []), "path": str(f)})
+    for sk, agents in users.items():  # referenced but not a project/user skill (plugin or missing)
+        if sk not in seen:
+            f, where = find_skill(sk)
+            out.append({"name": sk, "where": where, "description": "", "lines": 0, "used_by": agents,
+                        "path": str(f) if f else ""})
+    return out
+
+
+def read_skill(name):
+    f, where = find_skill(name)
+    if not f:
+        raise Bad(f"skill {name} not found (looked in project, user and installed plugins)")
+    return {"name": name, "where": where, "path": str(f), "text": f.read_text(errors="replace")}
+
+
+# ---------------------------------------------------------------- installed plugins' agents
+def installed_plugin_roots():
+    """(plugin, folder) for plugins installed for this user, or locally for this project."""
+    reg = common.read_json(Path.home() / ".claude" / "plugins" / "installed_plugins.json", {}).get("plugins", {})
+    proj = str(common.PROJECT) if common.is_project() else None
+    out = []
+    for pid, entries in reg.items():
+        plugin = pid.split("@")[0]
+        if plugin == PLUGIN:
+            continue  # our own agents are listed from BASE
+        for e in entries if isinstance(entries, list) else [entries]:
+            where = e.get("projectPath") or e.get("project")
+            if e.get("scope") in ("user",) or (where and proj and str(Path(where).resolve()) == proj):
+                root = Path(e.get("installPath", ""))
+                if root.is_dir():
+                    out.append((plugin, root))
+                    break
+    return out
 
 
 def _info(path, source, off):
@@ -67,6 +167,7 @@ def _info(path, source, off):
             "enabled": name not in off, "description": meta.get("description", ""),
             "model": meta.get("model", "inherit"), "disallowedTools": blocked, "tools": allowed, "mcp": mcp,
             "can_edit_code": "Edit" not in blocked and (not allowed or "Edit" in allowed),
+            "skills": meta.get("skills") if isinstance(meta.get("skills"), list) else [],
             "body": body, "file": str(path)}
 
 
@@ -82,6 +183,13 @@ def list_agents():
         for f in sorted(pdir.glob("*.md")):
             if f.stem not in seen:
                 out.append(_info(f, "project", off))
+    for plugin, root in installed_plugin_roots():
+        for f in sorted(root.glob("agents/*.md")):
+            a = _info(f, "installed", off)
+            a["name"] = f"{plugin}:{a['name']}"
+            a["use_as"] = a["name"]
+            a["enabled"] = a["name"] not in off
+            out.append(a)
     return out
 
 
@@ -106,10 +214,20 @@ def _backup(path, name):
         (b / f"{name}-{int(time.time())}.md").write_text(path.read_text())
 
 
-def save(name, description, model, disallowed, body):
+SKILL_RX = re.compile(r"^[a-z0-9][a-z0-9-]*(:[a-z0-9][a-z0-9-]*)?$")
+
+
+def save(name, description, model, disallowed, body, skills=None):
     """Save for THIS project only (a plugin agent becomes a project override)."""
+    if ":" in (name or ""):
+        raise Bad(f"{name} belongs to an installed plugin and can't be edited; "
+                  "create a project role as a copy of it instead")
     disallowed = [t.strip() for t in disallowed if t.strip()]
     _check(name, description, model, disallowed, body)
+    skills = [x.strip() for x in (skills or []) if x and x.strip()]
+    for sk in skills:
+        if not SKILL_RX.match(sk):
+            raise Bad(f"skill name '{sk}': lowercase letters, digits, '-' (and plugin:skill)")
     pdir = proj_dir()
     pdir.mkdir(parents=True, exist_ok=True)
     target = pdir / f"{name}.md"
@@ -118,6 +236,10 @@ def save(name, description, model, disallowed, body):
     _backup(target, name)
     meta.update({"name": name, "description": description, "model": model,
                  "disallowedTools": ", ".join(disallowed)})
+    if skills is not None:
+        meta["skills"] = skills
+    if not meta.get("skills"):
+        meta.pop("skills", None)
     if not meta.get("tools"):
         meta.pop("tools", None)
     target.write_text(render(meta, body))
@@ -146,7 +268,7 @@ def create(name, base):
         raise Bad(f"no agent named {base} to copy")
     if src:
         return save(name, f"(new role based on {base}) Describe when the supervisor should use this agent.",
-                    src["model"], src["disallowedTools"], src["body"])
+                    src["model"], src["disallowedTools"] or ["Agent"], src["body"], src["skills"])
     body = ("You are a <role>. Describe the job, the rules, and what 'done' means.\n\n"
             "## Handoff protocol\n- Read `.workflow/state/handoffs/<TASK>.in.md` first.\n"
             "- Write `.workflow/state/handoffs/<TASK>.out.md` (max 40 lines) when finished.\n"
@@ -166,10 +288,14 @@ def toggle(name, enabled):
 
 def table():
     """What the supervisor reads (wf agents): which subagent_type to use for each role."""
-    lines = [f"{'agent':<22}{'use subagent_type':<32}{'source':<10}{'model':<9}status"]
-    for a in list_agents():
-        lines.append(f"{a['name']:<22}{a['use_as']:<32}{a['source']:<10}{a['model']:<9}"
-                     f"{'on' if a['enabled'] else 'OFF (do not use)'}")
+    rows = list_agents()
+    w = max([len("use subagent_type")] + [len(a["use_as"]) for a in rows]) + 2
+    lines = [f"{'use subagent_type':<{w}}{'source':<10}{'model':<9}{'status':<18}skills"]
+    for a in rows:
+        lines.append(f"{a['use_as']:<{w}}{a['source']:<10}{a['model']:<9}"
+                     f"{'on' if a['enabled'] else 'OFF (do not use)':<18}{', '.join(a['skills']) or '-'}")
+    lines.append("source: plugin = WORKFLOW default · override/project = this project · installed = another "
+                 "installed plugin's agent")
     return "\n".join(lines)
 
 

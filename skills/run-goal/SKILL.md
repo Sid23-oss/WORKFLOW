@@ -46,13 +46,24 @@ Never use a role whose status is `OFF`. If the plan needs an OFF role, pick anot
 
 **2 · plan**: `wf state stage plan`.
 - If `.workflow/state/repo_map.md` is missing or older than the repo's last commit, run the **explorer** role first.
-- Then run the **architect** role to produce `.workflow/state/plan.md`.
+- Then run the **architect** role to produce `.workflow/state/plan.md`. Paste the current `wf agents` output into its handoff, so it can choose from every available role (including installed plugin agents).
 - Pick the roster from plan.md's Roster line and run `wf state roster a,b,c`, using role names as `wf agents` prints them.
 - Register the tasks: `wf state task T1 todo <role> "<title>"` for each one.
 
 **3 · Gate 1: plan approval** (HUMAN): `wf state stage gate1_plan_approval`, then `wf state gate gate1_plan_approval waiting`.
+- Run `wf drafts validate`. If it shows problems, rerun **architect** to fix the drafts first.
 - Show the user a summary of at most 15 lines (the approach, the tasks table, the estimated tokens against the budget) and the path `.workflow/state/plan.md`.
-- AskUserQuestion with the options "Approve plan" or "Request changes". Through "Other", the user can type their changes.
+- If there are drafts (new agents or skills), list each one in one line: kind, name, why, and model or length. Tell the user they can read each one in the dashboard (Agents tab → "Waiting for approval") or with `wf drafts show <kind> <name>`.
+- AskUserQuestion with these options:
+  - "Approve plan" (or "Approve plan + all new agents/skills" when there are drafts)
+  - "Approve plan, let me pick the new agents/skills" (only when there are drafts)
+  - "Request changes"
+
+  Through "Other", the user can type their changes.
+- If they want to pick, ask a multiSelect AskUserQuestion with one option per draft (at most 4 per question; ask again for the rest).
+- Then run `wf drafts approve skill <name>` for the approved skills first, then `wf drafts approve agent <name>` for the approved agents. Run `wf drafts reject <kind> <name>` for the rest. Never approve a draft the user did not approve.
+- If a rejected draft was used in the plan, rerun **architect** to use existing roles instead, and show the changed tasks.
+- Run `wf agents` again so you use the new names.
 - If they request changes: `wf state gate gate1_plan_approval changes "<summary>"`, rerun **architect** with the change requests in its handoff, and ask again. Loop until approved.
 - When approved: `wf state gate gate1_plan_approval approved`.
 
