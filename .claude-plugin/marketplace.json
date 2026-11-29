@@ -1,0 +1,11 @@
+{
+  "name": "sid-workflow",
+  "owner": { "name": "Sid23-oss" },
+  "plugins": [
+    {
+      "name": "workflow",
+      "source": "./",
+      "description": "Multi-agent SDLC orchestration with human gates, free-LLM offloading, watchdog and live agent map."
+    }
+  ]
+}

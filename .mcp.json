@@ -3,7 +3,7 @@
     "free-llm": {
       "type": "stdio",
       "command": "python3",
-      "args": ["-I", "mcp/free-llm-router/server.py"]
+      "args": ["-I", "${CLAUDE_PLUGIN_ROOT}/mcp/free-llm-router/server.py"]
     }
   }
 }

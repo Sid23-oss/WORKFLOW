@@ -1,5 +1,5 @@
 # Resources for this goal
-<!-- What the agents need to do the work. Fill before /run-goal. -->
+<!-- What the agents need to do the work. Fill before /workflow:run-goal. The code repo is this project folder (local_path: .) unless you add more. -->
 
 ## Repositories
 <!-- One block per repo. Local path is required; remote is optional. -->
@@ -32,7 +32,7 @@ privacy: internal
 - Deploy command or pipeline: 
 
 ## Credentials & API keys needed
-<!-- Names only. Put real values in WORKFLOW/.env (never in this file). -->
+<!-- Names only. Put real values in ~/.workflow/.env (never in this file). -->
 - 
 
 ## Extra MCP servers / tools wanted

@@ -1,0 +1,9 @@
+{
+  "name": "workflow",
+  "version": "0.2.0",
+  "description": "Multi-agent SDLC orchestration: plan, build, test, debug, polish and deploy with role-based agents, three human gates, free-LLM offloading, a zero-token watchdog and a live agent map. Works in any project with a .workflow/ folder (wf init).",
+  "author": { "name": "Sid23-oss" },
+  "repository": "https://github.com/Sid23-oss/WORKFLOW",
+  "license": "UNLICENSED",
+  "keywords": ["orchestration", "agents", "sdlc", "workflow"]
+}
