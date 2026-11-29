@@ -20,8 +20,8 @@ WORKFLOW (this repo = the plugin, installed once)
 ## Setup (once per machine)
 
 ```bash
-git clone https://github.com/Sid23-oss/WORKFLOW.git ~/sidarth/SID-OSS-GIT/WORKFLOW   # if not cloned yet
-~/sidarth/SID-OSS-GIT/WORKFLOW/bin/wf setup
+git clone https://github.com/Sid23-oss/WORKFLOW.git ~/sidarth/SID-OSS-GIT/WORKFLOW-REPO/WORKFLOW   # if not cloned yet
+~/sidarth/SID-OSS-GIT/WORKFLOW-REPO/WORKFLOW/bin/wf setup
 ```
 
 `wf setup` does four things:
@@ -31,6 +31,8 @@ git clone https://github.com/Sid23-oss/WORKFLOW.git ~/sidarth/SID-OSS-GIT/WORKFL
 - installs the `workflow` plugin for your user.
 
 Because the marketplace is this local folder, Claude runs the plugin straight from it: `git pull` updates every project.
+
+**Moved the folder?** Run `bin/wf setup` from the new place. It fixes the `wf` link and the plugin marketplace path. If you use a dev worktree, also run `git worktree repair ../WORKFLOW-dev` from the new folder. Then restart your Claude sessions.
 
 ## Start a project (new or existing folder)
 

@@ -98,7 +98,11 @@ def cmd_setup(_args):
     local_bin = Path.home() / ".local" / "bin"
     local_bin.mkdir(parents=True, exist_ok=True)
     link = local_bin / "wf"
-    if link.is_symlink() or link.exists():
+    if link.is_symlink() and not link.exists():  # dangling: the WORKFLOW folder was moved
+        link.unlink()
+        link.symlink_to(ENGINE / "bin" / "wf")
+        say(f"re-linked {link} → {ENGINE}/bin/wf  (the old target no longer exists)")
+    elif link.is_symlink() or link.exists():
         if Path(os.path.realpath(link)) != Path(os.path.realpath(__file__)):
             say(f"note: {link} already exists and points elsewhere; left it alone")
     else:
@@ -109,6 +113,14 @@ def cmd_setup(_args):
 
     if not shutil.which("claude"):
         sys.exit("Claude Code (`claude`) not found on PATH")
+    known = common.read_json(Path.home() / ".claude" / "plugins" / "known_marketplaces.json", {})
+    old = ((known.get(MARKET) or {}).get("source") or {}).get("path")
+    if old and Path(old).resolve() != ENGINE.resolve():
+        if Path(old).exists():
+            say(f"note: the {MARKET} marketplace points at {old}; left it alone (run setup from there to keep it)")
+        else:  # the WORKFLOW folder was moved: point the marketplace at the new place
+            subprocess.run(["claude", "plugin", "marketplace", "remove", MARKET], capture_output=True, text=True)
+            say(f"marketplace {MARKET} moved: {old} → {ENGINE}")
     markets = subprocess.run(["claude", "plugin", "marketplace", "list"], capture_output=True, text=True).stdout
     if MARKET not in markets:
         r = subprocess.run(["claude", "plugin", "marketplace", "add", str(ENGINE)], capture_output=True, text=True)
