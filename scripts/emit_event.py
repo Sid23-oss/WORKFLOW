@@ -169,6 +169,14 @@ def handle(data):
         report(live, key, atype, last_text(tpath), info)
         refresh_tokens = True
 
+    elif ev == "SessionStart":
+        import migrate
+        changes = migrate.upgrade(common_project(), quiet=True)
+        migrate.register(common_project())
+        if changes:
+            append_event({"kind": "note", "agent": "supervisor",
+                          "text": f"project upgraded to WORKFLOW {migrate.engine_version()}: " + "; ".join(changes)})
+
     elif ev == "StopFailure":
         err = json.dumps(data, default=str).lower()
         if "rate_limit" in err or "usage limit" in err or "session limit" in err or "weekly limit" in err:

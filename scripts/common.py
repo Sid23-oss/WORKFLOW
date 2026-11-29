@@ -88,9 +88,10 @@ def load_state() -> dict:
 
 
 def load_env() -> dict:
-    """Free-LLM keys: ~/.workflow/.env first, then ENGINE/.env (old location), then the process env."""
+    """Free-LLM keys: ~/.workflow/.env, then the process env. Never the engine folder: Claude Code
+    copies the plugin folder into its cache, so keys there would be copied too."""
     env = {}
-    for p in (ENGINE / ".env", WF_HOME / ".env"):  # later files win
+    for p in (WF_HOME / ".env",):
         if p.exists():
             for line in p.read_text().splitlines():
                 line = line.strip()

@@ -12,7 +12,10 @@ Per project:
   wf hub                   run the hub page (http://localhost:8760) in the foreground
 Used by the supervisor and by you inside a project:
   wf state …   wf check-intake   wf prereqs   wf agents   wf tools …   wf tokens
-  wf watch …   wf watchdog …     wf free-llm-check   wf usage
+  wf watch …   wf watchdog …     wf free-llm-check   wf usage   wf drafts …
+Keeping projects current:
+  wf upgrade [--all]       bring this (or every) project's WORKFLOW files up to the installed version
+  wf promote agent|skill <name>   copy a project's agent/skill into WORKFLOW on a release/ branch
 """
 import json
 import os
@@ -33,7 +36,8 @@ MARKET, PLUGIN = "sid-workflow", "workflow"
 PASSTHROUGH = {"state": "scripts/state.py", "check-intake": "scripts/check_intake.py", "prereqs": "scripts/prereqs.py",
                "tools": "scripts/tool_setup.py", "tokens": "scripts/token_report.py", "watch": "scripts/watch.py",
                "watchdog": "scripts/watchdog.py", "agents": "dashboard/agents_api.py",
-               "free-llm-check": "mcp/free-llm-router/server.py", "usage": "scripts/usage.py"}
+               "free-llm-check": "mcp/free-llm-router/server.py", "usage": "scripts/usage.py",
+               "upgrade": "scripts/migrate.py", "drafts": "scripts/drafts.py", "promote": "scripts/promote.py"}
 
 
 def say(msg):
@@ -81,6 +85,9 @@ def cmd_setup(_args):
         shutil.copy(ENGINE / "templates" / "profile.md", common.PROFILE)
         say(f"created {common.PROFILE}  (fill it once: /workflow:intake does it for you)")
     env = home / ".env"
+    if (ENGINE / ".env").exists():
+        say(f"WARNING: {ENGINE}/.env holds keys inside the plugin folder; Claude Code copies that folder into its"
+            " plugin cache. Keys belong in ~/.workflow/.env only: delete the old file once it's copied.")
     if not env.exists():
         src = ENGINE / ".env" if (ENGINE / ".env").exists() else ENGINE / ".env.example"
         shutil.copy(src, env)
@@ -160,6 +167,11 @@ def cmd_init(args):
     if added:
         settings.parent.mkdir(parents=True, exist_ok=True)
         settings.write_text(json.dumps(cur, indent=2) + "\n")
+    sys.path.insert(0, str(ENGINE / "scripts"))
+    import migrate
+    common.write_json(data / "project.json", {"schema": migrate.SCHEMA, "engine_version": migrate.engine_version(),
+                                               "history": []}) if not (data / "project.json").exists() else None
+    migrate.register(target)
     say(f"workflow project ready: {target}")
     say(f"  .workflow/intake/  {', '.join(made) if made else '(kept existing files)'}")
     say(f"  .claude/settings.json: {added} permission rule(s) added" if added else "  .claude/settings.json: already set")
@@ -180,6 +192,8 @@ def cmd_start(args):
     data = proj / ".workflow"
     (data / "state").mkdir(parents=True, exist_ok=True)
     common.WF_HOME.mkdir(parents=True, exist_ok=True)
+    import migrate
+    migrate.upgrade(proj)  # prints what changed, if anything
     reg = registry()
     entry = reg["projects"].get(str(proj))
     if not entry:

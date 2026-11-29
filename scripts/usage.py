@@ -105,7 +105,7 @@ def summary(u=None):
     if w:
         parts.append(f"7d {w.get('used_percentage', 0):.0f}%")
     if not h and not w:
-        parts = ["usage not known yet (shows after the first reply in a Claude session)"]
+        parts = ["usage not known yet"]
     return f"{mode(u).upper()} · " + " · ".join(parts)
 
 
@@ -173,6 +173,8 @@ def main(argv):
     u = current()
     m = mode(u)
     print(f"usage: {summary(u)}")
+    if not (u.get("five_hour") or u.get("seven_day")):
+        print("(plan usage appears after the first reply in an interactive Claude session that has the workflow status line)")
     if m in ("critical", "limit"):
         print(f"resets at: {hhmm(reset_time(u))}")
     if u.get("updated"):

@@ -13,7 +13,13 @@
       "Bash(wf tools status:*)",
       "mcp__plugin_workflow_free-llm__draft",
       "mcp__plugin_workflow_free-llm__summarize",
-      "mcp__plugin_workflow_free-llm__triage_logs"
+      "mcp__plugin_workflow_free-llm__triage_logs",
+      "Bash(wf drafts list:*)",
+      "Bash(wf drafts validate:*)",
+      "Bash(wf drafts show:*)",
+      "Bash(wf drafts examples:*)",
+      "Bash(wf drafts sources:*)",
+      "Bash(wf upgrade --check:*)"
     ],
     "deny": [
       "Read(~/.workflow/.env)",
