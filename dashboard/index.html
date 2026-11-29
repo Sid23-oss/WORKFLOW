@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agent map</title>
+<title>Workflow</title>
 <style>
   :root {
     --bg: #f6f7f9; --panel: #ffffff; --ink: #1b1f24; --muted: #5d6673; --line: #d9dde3;
@@ -140,7 +140,7 @@
 <section id="agentsView" hidden>
   <div class="bar2">
     <b>Agent roles</b>
-    <span class="hint">Changes are saved to .claude/agents/ and used for the next agent the supervisor starts (no restart). The old version is kept in state/agent_backups/.</span>
+    <span class="hint">Edits apply to THIS project only (saved as an override in the project's .claude/agents/); other projects keep the plugin default. Used for the next agent the supervisor starts, no restart. Old versions: .workflow/state/agent_backups/.</span>
   </div>
   <div class="bar2">
     <input id="newName" placeholder="new-agent-name" aria-label="New agent name" style="font:13px var(--mono);padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)">
@@ -371,7 +371,7 @@ function detail() {
   if (a.name === "architect") files.push("state/plan.md");
   if (a.name === "tester") files.push("state/test_report.md");
   if (a.name === "reviewer") files.push("state/review.md");
-  if (a.name === "human") files.push("intake/goal.md", "intake/human_feedback.md", "intake/polish_requests.md");
+  if (a.name === "human") files.push("intake/goal.md", "intake/resources.md", "intake/human_feedback.md", "intake/polish_requests.md");
   if (a.name === "deployer") files.push("state/deploy_plan.md", "state/deploy_log.md");
   $("detail").innerHTML = `
     <h2>${esc(a.name)}</h2>
@@ -424,16 +424,20 @@ async function loadAgents() {
   $("cards").innerHTML = j.agents.map(a => {
     const live = S.agents[a.name];
     return `<div class="card ${a.enabled ? "" : "off"}">
-      <h3>${esc(a.name)} ${live && live.status === "running" ? `<span class="chip" style="color:var(--run);border-color:var(--run)">running</span>` : ""}</h3>
+      <h3>${esc(a.name)} ${live && live.status === "running" ? `<span class="chip" style="color:var(--run);border-color:var(--run)">running</span>` : ""}
+        <span class="chip ${a.source === "plugin" ? "" : "warn"}" title="Claude uses it as ${esc(a.use_as)}">${{plugin: "default", override: "edited for this project", project: "this project only"}[a.source]}</span></h3>
       <div class="role">${esc(a.description)}</div>
       <div class="chips"><span class="chip">model: ${esc(a.model)}</span>
         <span class="chip ok">MCP: ${esc(a.mcp)}</span>
         <span class="chip ${a.can_edit_code ? "" : "warn"}">${a.can_edit_code ? "can edit code" : "read-only on code"}</span>
         ${a.disallowedTools.length ? `<span class="chip">blocked: ${esc(a.disallowedTools.join(", "))}</span>` : ""}</div>
       <div class="row2"><button class="btn" data-edit="${esc(a.name)}">Edit</button>
+        ${a.source === "override" ? `<button class="btn" data-revert="${esc(a.name)}">Revert to default</button>` : ""}
         <button class="btn" data-toggle="${esc(a.name)}" data-on="${a.enabled ? 0 : 1}">${a.enabled ? "Switch off" : "Switch on"}</button></div>
     </div>`; }).join("");
   $("cards").querySelectorAll("[data-edit]").forEach(b => b.onclick = () => editAgent(b.dataset.edit));
+  $("cards").querySelectorAll("[data-revert]").forEach(b => b.onclick = async () => {
+    try { await post("/api/agents/revert", {name: b.dataset.revert}); loadAgents(); } catch (e) { alertBox(e.message); } });
   $("cards").querySelectorAll("[data-toggle]").forEach(b => b.onclick = async () => {
     try { await post("/api/agents/toggle", {name: b.dataset.toggle, enabled: b.dataset.on === "1"}); loadAgents(); }
     catch (e) { alertBox(e.message); } });
@@ -444,7 +448,7 @@ function editAgent(name) {
   const a = DEFS[name]; if (!a) return;
   const models = [...new Set([...MODELS, a.model])];
   $("editHost").innerHTML = `<form class="edit" id="editForm">
-    <b>Editing ${esc(a.name)}</b>
+    <b>Editing ${esc(a.name)} <span class="hint" style="font-weight:400">(this project only)</span></b>
     <label>When should the supervisor use this agent? (one line)<input name="description" value="${esc(a.description)}"></label>
     <label>Model<select name="model">${models.map(m => `<option ${m === a.model ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></label>
     <label>Blocked tools (comma separated; Agent stops it from starting more agents; add Edit, NotebookEdit to make it read-only on code)
@@ -459,7 +463,7 @@ function editAgent(name) {
     try {
       await post("/api/agents/save", {name: a.name, description: f.description.value, model: f.model.value,
         disallowedTools: f.blocked.value.split(","), body: f.body.value});
-      $("editMsg").textContent = "saved: used for the next run of this agent"; $("editMsg").className = "msg good";
+      $("editMsg").textContent = "saved for this project: used the next time this agent starts"; $("editMsg").className = "msg good";
       loadAgents();
     } catch (e) { $("editMsg").textContent = e.message; $("editMsg").className = "msg err"; }
   };
@@ -484,6 +488,7 @@ loadAgents().catch(() => {});
 
 async function boot() {
   const snap = await (await fetch("/api/snapshot")).json();
+  if (snap.project) { document.title = "Workflow · " + snap.project.name; document.querySelector("header h1").textContent = snap.project.name; document.querySelector("header h1").title = snap.project.path; }
   S.state = snap.state || {}; S.tokens = snap.tokens || {}; S.budget = snap.budget || 1500000; S.paused = snap.paused;
   for (const [n, t] of Object.entries(S.tokens.agents || {})) { const a = agent(n); a.tokens = t; a.model = t.model; }
   (S.state.roster || []).forEach(agent);

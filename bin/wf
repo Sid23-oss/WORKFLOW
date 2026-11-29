@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""wf: run the WORKFLOW orchestration in any project folder.
+
+One time:
+  wf setup                 install the plugin for Claude Code, put `wf` on PATH, create ~/.workflow/
+Per project:
+  wf init [folder]         make a folder a workflow project (.workflow/ with intake templates; git if needed)
+  wf start [folder]        start its dashboard (own port) + the hub, and open the split Terminator window
+  wf start --no-term       only the dashboards, no terminal window
+  wf stop [folder]         stop that project's dashboard
+  wf list                  every project with a running dashboard
+  wf hub                   run the hub page (http://localhost:8760) in the foreground
+Used by the supervisor and by you inside a project:
+  wf state …   wf check-intake   wf prereqs   wf agents   wf tools …   wf tokens
+  wf watch …   wf watchdog …     wf free-llm-check
+"""
+import json
+import os
+import shlex
+import shutil
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+ENGINE = Path(os.path.realpath(__file__)).parent.parent
+sys.path.insert(0, str(ENGINE / "scripts"))
+import common  # noqa: E402
+
+HUB_PORT = 8760
+PORTS = range(8765, 8800)
+MARKET, PLUGIN = "sid-workflow", "workflow"
+PASSTHROUGH = {"state": "scripts/state.py", "check-intake": "scripts/check_intake.py", "prereqs": "scripts/prereqs.py",
+               "tools": "scripts/tool_setup.py", "tokens": "scripts/token_report.py", "watch": "scripts/watch.py",
+               "watchdog": "scripts/watchdog.py", "agents": "dashboard/agents_api.py",
+               "free-llm-check": "mcp/free-llm-router/server.py"}
+
+
+def say(msg):
+    print(msg, flush=True)
+
+
+def port_busy(port):
+    with socket.socket() as s:
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def pid_alive(pid):
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def registry():
+    reg = common.read_json(common.HUB, {"projects": {}})
+    reg["projects"] = {k: v for k, v in reg.get("projects", {}).items() if pid_alive(v.get("pid"))}
+    return reg
+
+
+def spawn(cmd, env=None, log=None):
+    out = open(log, "a") if log else subprocess.DEVNULL
+    return subprocess.Popen(cmd, env=env, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                            start_new_session=True).pid
+
+
+def project_or_die(arg):
+    p = common.find_project(arg) if arg else common.find_project(os.getcwd())
+    if not p:
+        sys.exit(f"no workflow project at {arg or os.getcwd()}: run `wf init` there first")
+    return p
+
+
+# ---------------------------------------------------------------- setup
+def cmd_setup(_args):
+    home = common.WF_HOME
+    home.mkdir(parents=True, exist_ok=True)
+    os.chmod(home, 0o700)
+    if not common.PROFILE.exists():
+        shutil.copy(ENGINE / "templates" / "profile.md", common.PROFILE)
+        say(f"created {common.PROFILE}  (fill it once: /workflow:intake does it for you)")
+    env = home / ".env"
+    if not env.exists():
+        src = ENGINE / ".env" if (ENGINE / ".env").exists() else ENGINE / ".env.example"
+        shutil.copy(src, env)
+        say(f"created {env} from {src.name}" + ("  (your keys were copied; you may delete the old WORKFLOW/.env)"
+                                                if src.name == ".env" else "  (add free-LLM keys here)"))
+    os.chmod(env, 0o600)
+
+    local_bin = Path.home() / ".local" / "bin"
+    local_bin.mkdir(parents=True, exist_ok=True)
+    link = local_bin / "wf"
+    if link.is_symlink() or link.exists():
+        if Path(os.path.realpath(link)) != Path(os.path.realpath(__file__)):
+            say(f"note: {link} already exists and points elsewhere; left it alone")
+    else:
+        link.symlink_to(ENGINE / "bin" / "wf")
+        say(f"linked {link} → {ENGINE}/bin/wf")
+    if str(local_bin) not in os.environ.get("PATH", "").split(":"):
+        say(f"add this to ~/.bashrc so `wf` works everywhere:  export PATH=\"$HOME/.local/bin:$PATH\"")
+
+    if not shutil.which("claude"):
+        sys.exit("Claude Code (`claude`) not found on PATH")
+    markets = subprocess.run(["claude", "plugin", "marketplace", "list"], capture_output=True, text=True).stdout
+    if MARKET not in markets:
+        r = subprocess.run(["claude", "plugin", "marketplace", "add", str(ENGINE)], capture_output=True, text=True)
+        say((r.stdout + r.stderr).strip().splitlines()[-1] if (r.stdout + r.stderr).strip() else "marketplace added")
+    r = subprocess.run(["claude", "plugin", "install", f"{PLUGIN}@{MARKET}", "--scope", "user"],
+                       capture_output=True, text=True)
+    say((r.stdout + r.stderr).strip().splitlines()[-1] if (r.stdout + r.stderr).strip() else "plugin installed")
+    say("\nDone. Next, in any project folder:  wf init  →  wf start")
+
+
+# ---------------------------------------------------------------- init
+def cmd_init(args):
+    target = Path(args[0] if args else os.getcwd()).expanduser().resolve()
+    target.mkdir(parents=True, exist_ok=True)
+    if not (target / ".git").exists():
+        subprocess.run(["git", "init", "-q", "-b", "main", str(target)], check=True)
+        say(f"git repo created in {target}")
+    if subprocess.run(["git", "-C", str(target), "rev-parse", "HEAD"], capture_output=True).returncode != 0:
+        subprocess.run(["git", "-C", str(target), "commit", "-q", "--allow-empty", "-m", "start"], check=True)
+        say("first (empty) commit made, so agents can branch from main")
+
+    data = target / ".workflow"
+    (data / "intake").mkdir(parents=True, exist_ok=True)
+    (data / "state" / "handoffs").mkdir(parents=True, exist_ok=True)
+    made = []
+    for t in sorted((ENGINE / "templates" / "intake").glob("*.md")):
+        dst = data / "intake" / t.name
+        if not dst.exists():
+            text = t.read_text()
+            if t.name == "resources.md":
+                text = text.replace("- name: \n", f"- name: {target.name}\n", 1).replace(
+                    "  local_path: \n", "  local_path: .\n", 1)
+            dst.write_text(text)
+            made.append(t.name)
+    gi = data / ".gitignore"
+    if not gi.exists():
+        gi.write_text("# run data: logs, tokens, handoffs (intake/ IS committed)\nstate/\n")
+
+    settings = target / ".claude" / "settings.json"
+    want = json.loads((ENGINE / "templates" / "project-settings.json").read_text())["permissions"]
+    cur = common.read_json(settings, {})
+    perms = cur.setdefault("permissions", {})
+    added = 0
+    for kind in ("allow", "deny"):
+        lst = perms.setdefault(kind, [])
+        for rule in want[kind]:
+            if rule not in lst:
+                lst.append(rule)
+                added += 1
+    if added:
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text(json.dumps(cur, indent=2) + "\n")
+    say(f"workflow project ready: {target}")
+    say(f"  .workflow/intake/  {', '.join(made) if made else '(kept existing files)'}")
+    say(f"  .claude/settings.json: {added} permission rule(s) added" if added else "  .claude/settings.json: already set")
+    say("Next: wf start   (then type /workflow:intake and /workflow:run-goal in the main Claude pane)")
+
+
+# ---------------------------------------------------------------- start / stop / list / hub
+def ensure_hub():
+    if not port_busy(HUB_PORT):
+        spawn([sys.executable, str(ENGINE / "dashboard" / "hub.py"), "--port", str(HUB_PORT)],
+              log=common.WF_HOME / "hub.log")
+
+
+def cmd_start(args):
+    no_term = "--no-term" in args
+    args = [a for a in args if a != "--no-term"]
+    proj = project_or_die(args[0] if args else None)
+    data = proj / ".workflow"
+    (data / "state").mkdir(parents=True, exist_ok=True)
+    common.WF_HOME.mkdir(parents=True, exist_ok=True)
+    reg = registry()
+    entry = reg["projects"].get(str(proj))
+    if not entry:
+        used = {v["port"] for v in reg["projects"].values()}
+        port = next(p for p in PORTS if p not in used and not port_busy(p))
+        env = dict(os.environ, WF_PROJECT=str(proj))
+        pid = spawn([sys.executable, str(ENGINE / "dashboard" / "server.py"), "--port", str(port)],
+                    env=env, log=data / "state" / "dashboard.log")
+        entry = {"name": proj.name, "port": port, "pid": pid}
+        reg["projects"][str(proj)] = entry
+        common.write_json(common.HUB, reg)
+    ensure_hub()
+    say(f"{proj.name}: dashboard → http://localhost:{entry['port']}")
+    say(f"all projects: hub → http://localhost:{HUB_PORT}")
+    if no_term:
+        return
+    if not shutil.which("terminator"):
+        say(f"no terminator: run `cd {shlex.quote(str(proj))} && claude` yourself (sudo apt install terminator for the split view)")
+        return
+    pane = str(ENGINE / "terminal" / "pane.sh")
+
+    def cmd(role):
+        return f"env WF_PROJECT={shlex.quote(str(proj))} {shlex.quote(pane)} {role}"
+    conf = data / "state" / "terminator.conf"
+    conf.write_text(f"""[global_config]
+  title_hide_sizetext = True
+[keybindings]
+[profiles]
+  [[default]]
+    scrollback_lines = 10000
+    use_system_font = True
+[layouts]
+  [[workflow]]
+    [[[window0]]]
+      type = Window
+      parent = ""
+      size = 1700, 980
+      title = WORKFLOW · {proj.name}
+    [[[root]]]
+      type = HPaned
+      parent = window0
+      ratio = 0.52
+    [[[main]]]
+      type = Terminal
+      parent = root
+      order = 0
+      profile = default
+      title = MAIN CLAUDE · {proj.name}
+      command = {cmd("main")}
+    [[[right]]]
+      type = VPaned
+      parent = root
+      order = 1
+      ratio = 0.42
+    [[[board]]]
+      type = Terminal
+      parent = right
+      order = 0
+      profile = default
+      title = AGENTS
+      command = {cmd("board")}
+    [[[right2]]]
+      type = VPaned
+      parent = right
+      order = 1
+      ratio = 0.55
+    [[[stream]]]
+      type = Terminal
+      parent = right2
+      order = 0
+      profile = default
+      title = STREAM
+      command = {cmd("stream")}
+    [[[bottom]]]
+      type = HPaned
+      parent = right2
+      order = 1
+      ratio = 0.5
+    [[[status]]]
+      type = Terminal
+      parent = bottom
+      order = 0
+      profile = default
+      title = STATUS
+      command = {cmd("status")}
+    [[[shell]]]
+      type = Terminal
+      parent = bottom
+      order = 1
+      profile = default
+      title = HELP
+      command = {cmd("shell")}
+[plugins]
+""")
+    spawn(["terminator", "-g", str(conf), "-l", "workflow"])
+    say("Terminator opened: main Claude | agents / stream / status + help")
+
+
+def cmd_stop(args):
+    proj = project_or_die(args[0] if args else None)
+    reg = registry()
+    e = reg["projects"].pop(str(proj), None)
+    if e and pid_alive(e["pid"]):
+        os.kill(int(e["pid"]), 15)
+        say(f"stopped {proj.name} dashboard (port {e['port']})")
+    else:
+        say(f"{proj.name}: no dashboard running")
+    common.write_json(common.HUB, reg)
+
+
+def cmd_list(_args):
+    reg = registry()
+    common.write_json(common.HUB, reg)
+    if not reg["projects"]:
+        say("no dashboards running (wf start in a project folder)")
+    for path, e in sorted(reg["projects"].items(), key=lambda kv: kv[1]["port"]):
+        st = common.read_json(Path(path) / ".workflow" / "state" / "state.json", {})
+        say(f"  :{e['port']}  {e['name']:<20} stage={st.get('stage', '-'):<22} {path}")
+    say(f"hub: http://localhost:{HUB_PORT}" + ("" if port_busy(HUB_PORT) else " (not running: wf hub)"))
+
+
+def cmd_hub(args):
+    os.execv(sys.executable, [sys.executable, str(ENGINE / "dashboard" / "hub.py"), *args])
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    cmd, args = argv[0], argv[1:]
+    if cmd in PASSTHROUGH:
+        script = ENGINE / PASSTHROUGH[cmd]
+        extra = ["--check"] if cmd == "free-llm-check" else []
+        os.execv(sys.executable, [sys.executable, str(script), *extra, *args])
+    fn = {"setup": cmd_setup, "init": cmd_init, "start": cmd_start, "stop": cmd_stop,
+          "list": cmd_list, "hub": cmd_hub}.get(cmd)
+    if not fn:
+        print(f"unknown command: {cmd}\n{__doc__}")
+        return 1
+    fn(args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

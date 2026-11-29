@@ -67,6 +67,7 @@ def update(transcript_path: str) -> dict:
             aid = f.stem.removeprefix("agent-")
             meta = read_json(f.with_suffix(".meta.json"), {})  # Claude Code writes agentType here
             name = meta.get("agentType") or agent_names.get(aid, f"agent-{aid[:6]}")
+            name = name.split(":", 1)[1] if name.startswith("workflow:") else name
             _scan(f, since, name, agent_names, totals, seen)
     for t in totals.values():
         t["budget_tokens"] = t["input"] + t["output"] + t["cache_write"]

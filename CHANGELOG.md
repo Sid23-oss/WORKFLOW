@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to WORKFLOW. Versions follow `MAJOR.MINOR.PATCH`. Each version is built on a `release/vX.Y.Z` branch, merged into `main` by pull request, and tagged `vX.Y.Z` (`git checkout v0.1.0` to go back).
+
+## [0.2.0] — multi-project plugin
+
+### Added
+- **Plugin install**: WORKFLOW is now a Claude Code plugin (`.claude-plugin/`, `agents/`, `skills/`, `hooks/`, `.mcp.json`). `wf setup` installs it once, and every project folder gets `/workflow:intake`, `/workflow:run-goal`, the agents, hooks and free-LLM tools.
+- **`wf` command**: `setup`, `init`, `start`, `stop`, `list`, `hub`, plus `state`, `check-intake`, `prereqs`, `agents`, `tools`, `tokens`, `watch`, `watchdog`, `free-llm-check`.
+- **Per-project data** in `<project>/.workflow/`. `intake/` is committed with the project; `state/` is git-ignored.
+- **Several projects at once**: one Claude window and one dashboard per project (ports 8765+), plus a **hub** at :8760 listing every running project (stage, running agents, tokens, waiting gates).
+- **Per-project agent overrides**: editing an agent in the dashboard saves `<project>/.claude/agents/<name>.md`; "Revert to default" drops it; "Switch off" is per project. `wf agents` tells the supervisor which `subagent_type` to use for each role.
+- `~/.workflow/` for things that belong to you: `profile.md`, `.env` (free-LLM keys), `hub.json`.
+- `CHANGELOG.md` and the versioning process (`release/vX.Y.Z` branch → PR → main → tag).
+- `CLAUDE.md` + `docs/RULES.md` + `docs/CONTEXT.md`: rules and context that every Claude session opened in this repo loads automatically.
+
+### Changed
+- Skills are namespaced: `/workflow:intake`, `/workflow:run-goal`. The free-LLM tools are `mcp__plugin_workflow_free-llm__*`.
+- Agents and skills use `.workflow/...` paths and `wf ...` commands.
+- `wf init` writes the permission allow-list to the project's `.claude/settings.json`.
+
+### Removed
+- `workflow.sh`, `bin/watch` (replaced by `wf start` and `wf watch`), the repo-level `.claude/` folder and the top-level `intake/` folder (now `templates/intake/`).
+
+## [0.1.0] — single project
+
+The first working version, which used WORKFLOW itself as the control room for one project at a time:
+- 12 agents, the `/intake` and `/run-goal` skills with 3 human gates
+- free-LLM router (Groq, NVIDIA, …) with privacy levels, redaction and fallback
+- zero-token watchdog (budget, loop, timeout)
+- live agent map dashboard with the Agents editor
+- Terminator split view
+- per-goal plugin and MCP setup (`tool_setup.py`)

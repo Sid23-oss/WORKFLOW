@@ -1,5 +1,5 @@
 # Goal: <one line — what we are building or fixing>
-<!-- One goal file per piece of work. Copy this file, fill it, then run /run-goal.
+<!-- One goal per run. Fill it (or let /workflow:intake draft it), then run /workflow:run-goal.
      Every heading is required; write "none" if it does not apply. -->
 
 ## End outcome

@@ -6,7 +6,7 @@ import re
 import shutil
 import sys
 
-from common import ROOT
+from common import ENGINE, INTAKE, PROJECT, WF_HOME, load_env as wf_env
 
 ok, req_missing, opt_missing = [], [], []
 
@@ -36,13 +36,13 @@ def main():
             (req_missing if required else opt_missing).append(f"tool {tool}: install → {hint}")
 
     # 2. repos + privacy from resources.md
-    res = (ROOT / "intake" / "resources.md")
+    res = INTAKE / "resources.md"
     text = re.sub(r"<!--.*?-->", "", res.read_text(), flags=re.S) if res.exists() else ""
     repo_paths = re.findall(r"local_path:[ \t]*(\S+)", text)
     if not repo_paths:
         req_missing.append("no repo in intake/resources.md → fill local_path (run /intake)")
     for path in repo_paths:
-        p = (ROOT / path).resolve() if not path.startswith(("/", "~")) else __import__("pathlib").Path(path).expanduser()
+        p = (PROJECT / path).resolve() if not path.startswith(("/", "~")) else __import__("pathlib").Path(path).expanduser()
         if not p.exists():
             req_missing.append(f"repo path {p} does not exist")
         elif not (p / ".git").exists():
@@ -54,8 +54,8 @@ def main():
     ok.append(f"privacy = {privacy}")
 
     # 3. free-LLM keys (optional)
-    prov = json.loads((ROOT / "mcp" / "free-llm-router" / "providers.json").read_text())
-    env = load_env(ROOT / ".env")
+    prov = json.loads((ENGINE / "mcp" / "free-llm-router" / "providers.json").read_text())
+    env = wf_env()
     usable = []
     if privacy == "secret":
         ok.append("free LLMs disabled (privacy = secret)")
@@ -67,7 +67,7 @@ def main():
                 usable.append(p["name"])
             else:
                 need = " and ".join([p["key_env"]] + p.get("extra_env", []))
-                opt_missing.append(f"free LLM {p['name']}: add {need} to WORKFLOW/.env "
+                opt_missing.append(f"free LLM {p['name']}: add {need} to {WF_HOME}/.env "
                                    f"(get a free key: {p['signup']})")
         if usable:
             ok.append("free LLMs ready: " + ", ".join(usable))

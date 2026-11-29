@@ -4,9 +4,8 @@ Exit code 0 = all OK, 1 = something missing."""
 import re
 import sys
 
-from common import ROOT
+from common import INTAKE, PROFILE, is_project
 
-INTAKE = ROOT / "intake"
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 PLACEHOLDER = re.compile(r"<[^>]*>")
 
@@ -43,9 +42,9 @@ def meaningful(lines) -> list:
 
 
 def check(name, required, extra=None):
-    path = INTAKE / name
+    path = PROFILE if name == "profile.md" else INTAKE / name
     if not path.exists():
-        return [f"{name}: file missing"]
+        return [f"{name}: file missing ({path})"]
     sec = sections(path.read_text())
     probs = []
     for head in required:
@@ -82,7 +81,9 @@ def resources_extra(sec):
 
 
 def main():
-    # Headings may carry trailing comments; normalise by matching on prefix.
+    if not is_project():
+        print("not inside a workflow project: run `wf init` in your project folder first")
+        return 1
     probs = []
     probs += check("profile.md", ["Role", "Main languages & frameworks"], profile_extra)
     probs += check("goal.md", ["_title", "End outcome", "Acceptance criteria", "Major tasks",

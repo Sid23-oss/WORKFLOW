@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(wf state:*)",
+      "Bash(wf check-intake:*)",
+      "Bash(wf prereqs:*)",
+      "Bash(wf agents:*)",
+      "Bash(wf tokens:*)",
+      "Bash(wf watchdog status:*)",
+      "Bash(wf tools plan:*)",
+      "Bash(wf tools verify:*)",
+      "Bash(wf tools status:*)",
+      "mcp__plugin_workflow_free-llm__draft",
+      "mcp__plugin_workflow_free-llm__summarize",
+      "mcp__plugin_workflow_free-llm__triage_logs"
+    ],
+    "deny": [
+      "Read(~/.workflow/.env)",
+      "Bash(cat ~/.workflow/.env:*)"
+    ]
+  }
+}

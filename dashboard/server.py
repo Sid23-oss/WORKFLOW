@@ -17,17 +17,21 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
-STATE = ROOT / "state"
+sys.path.insert(0, str(HERE.parent / "scripts"))
+import common  # noqa: E402  (finds the project from $WF_PROJECT / the current folder)
+
+if not common.is_project():
+    sys.exit("not a workflow project: run `wf init` in the project folder, then `wf start`")
+ROOT = common.PROJECT
+STATE = common.STATE_DIR
 EVENTS = STATE / "events.jsonl"
 SNAPSHOT_EVENTS = 1500
 TOKEN = secrets.token_hex(16)  # new each start; only pages served by this server know it
 PORT = 8765
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(ROOT / "scripts"))
 import agents_api  # noqa: E402
 
-ALLOWED_DIRS = [(ROOT / "state").resolve(), (ROOT / "intake").resolve()]
+ALLOWED_DIRS = [common.STATE_DIR.resolve(), common.INTAKE.resolve()]
 
 
 def read_json(p, default):
@@ -92,6 +96,8 @@ class Handler(BaseHTTPRequestHandler):
                                       body.get("disallowedTools", []), body.get("body", ""))
             elif path == "/api/agents/new":
                 res = agents_api.create(body.get("name", ""), body.get("base", ""))
+            elif path == "/api/agents/revert":
+                res = agents_api.revert(body.get("name", ""))
             elif path == "/api/agents/toggle":
                 res = agents_api.toggle(body.get("name", ""), bool(body.get("enabled")))
             else:
@@ -110,7 +116,8 @@ class Handler(BaseHTTPRequestHandler):
                     events.append(json.loads(line))
                 except json.JSONDecodeError:
                     pass
-        body = {"state": read_json(STATE / "state.json", {}),
+        body = {"project": {"name": ROOT.name, "path": str(ROOT)},
+                "state": read_json(STATE / "state.json", {}),
                 "tokens": read_json(STATE / "tokens.json", {}),
                 "live": read_json(STATE / "agents_live.json", {}),
                 "paused": read_json(STATE / "PAUSED", None) if (STATE / "PAUSED").exists() else None,
@@ -152,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def file(self, rel):
         try:
-            p = (ROOT / rel).resolve()
+            p = (common.DATA / rel).resolve()  # paths are relative to .workflow/
         except Exception:
             return self._send(400, "bad path", "text/plain")
         if not any(p.is_relative_to(d) for d in ALLOWED_DIRS) or p.name.startswith(".env"):
@@ -163,22 +170,13 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def mcp_servers():
-    names = list(read_json(ROOT / ".mcp.json", {}).get("mcpServers", {}))
+    names = list(read_json(common.ENGINE / ".mcp.json", {}).get("mcpServers", {}))
     plugins = read_json(STATE / "tool_plan.json", {}).get("installed_by_workflow", [])
     return names + [f"plugin:{p}" for p in plugins]
 
 
 def budget():
-    st = read_json(STATE / "state.json", {})
-    if st.get("token_budget"):
-        return int(st["token_budget"])
-    try:
-        for line in (ROOT / "intake" / "goal.md").read_text().splitlines():
-            if line.strip().lower().startswith("budget:"):
-                return int(line.split(":", 1)[1].strip().replace("_", "").replace(",", ""))
-    except Exception:
-        pass
-    return 1_500_000
+    return common.goal_budget()
 
 
 def main():
