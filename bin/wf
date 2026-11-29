@@ -133,6 +133,9 @@ def cmd_setup(_args):
 # ---------------------------------------------------------------- init
 def cmd_init(args):
     target = Path(args[0] if args else os.getcwd()).expanduser().resolve()
+    if (target / ".workflow").resolve() == common.WF_HOME.expanduser().resolve():
+        sys.exit(f"{target} is your home folder (its .workflow/ holds your keys and settings): "
+                 "run wf init in a project folder")
     target.mkdir(parents=True, exist_ok=True)
     if not (target / ".git").exists():
         subprocess.run(["git", "init", "-q", "-b", "main", str(target)], check=True)

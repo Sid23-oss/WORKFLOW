@@ -27,8 +27,10 @@ def find_project(start=None):
     """Folder containing .workflow/, searching upward. None if not inside a workflow project."""
     p = Path(start or os.environ.get("WF_PROJECT") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
     p = p.expanduser().resolve()
+    home_data = WF_HOME.expanduser().resolve()
     for d in [p, *p.parents]:
-        if (d / ".workflow").is_dir():
+        # ~/.workflow is your own settings folder, not a project: don't treat your home folder as one
+        if (d / ".workflow").is_dir() and (d / ".workflow").resolve() != home_data:
             return d
     return None
 

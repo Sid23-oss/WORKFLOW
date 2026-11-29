@@ -22,6 +22,7 @@ All notable changes to WORKFLOW. Versions follow `MAJOR.MINOR.PATCH`. Each versi
 - **`wf promote agent|skill <name>`** and a Promote button: copies a project role or skill into WORKFLOW on a `release/` branch in a dev worktree (never main, never pushed).
 
 ### Changed
+- Your home folder is no longer mistaken for a project because it has `~/.workflow/` (before, hooks logged sessions under `~` into `~/.workflow/state/`). `wf init ~` is refused.
 - **Your profile is your own file, read-only** (`wf profile set <path>`, optional `--project` override, `wf profile show`).
   - WORKFLOW never edits, copies or commits it; the hooks block agents from editing it.
   - `wf start` and each Claude session in a project show which profile is used; no template to fill in any more.
