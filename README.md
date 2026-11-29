@@ -204,6 +204,7 @@ To try the dev version in a test project, run `claude --plugin-dir ../WORKFLOW-d
 ## Layout
 
 ```
+CLAUDE.md         loaded by every Claude session in this repo → docs/RULES.md (how to change WORKFLOW) + docs/CONTEXT.md (design, facts, testing)
 .claude-plugin/   plugin.json (name, version) · marketplace.json (lets `wf setup` install from this folder)
 agents/           8 core + 4 domain roles (plugin defaults)
 skills/           run-goal, intake            (/workflow:run-goal, /workflow:intake)

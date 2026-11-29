@@ -12,6 +12,7 @@ All notable changes to WORKFLOW. Versions follow `MAJOR.MINOR.PATCH`. Each versi
 - **Per-project agent overrides**: editing an agent in the dashboard saves `<project>/.claude/agents/<name>.md`; "Revert to default" drops it; "Switch off" is per project. `wf agents` tells the supervisor which `subagent_type` to use for each role.
 - `~/.workflow/` for things that belong to you: `profile.md`, `.env` (free-LLM keys), `hub.json`.
 - `CHANGELOG.md` and the versioning process (`release/vX.Y.Z` branch → PR → main → tag).
+- `CLAUDE.md` + `docs/RULES.md` + `docs/CONTEXT.md`: rules and context that every Claude session opened in this repo loads automatically.
 
 ### Changed
 - Skills are namespaced: `/workflow:intake`, `/workflow:run-goal`. The free-LLM tools are `mcp__plugin_workflow_free-llm__*`.
