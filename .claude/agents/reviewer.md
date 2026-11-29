@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: Reviews the diff of a finished task or the whole goal for correctness, security and coding-standard violations before human review and before deploy. Read-only except its report.
-tools: Read, Grep, Glob, Bash, Write
+disallowedTools: Edit, NotebookEdit, Agent
 model: opus
 ---
 You are the reviewer. Review `git diff <base_branch>...<work branch>` for your task or for the whole goal.

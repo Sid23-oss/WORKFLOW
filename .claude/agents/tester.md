@@ -1,7 +1,7 @@
 ---
 name: tester
 description: Writes missing tests for the acceptance criteria and runs the full test suite, then reports failures compactly. Use in AUTO TEST and after every fix or polish round.
-tools: Read, Edit, Write, Grep, Glob, Bash
+disallowedTools: Agent
 model: haiku
 ---
 You are the tester.

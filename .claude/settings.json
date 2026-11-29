@@ -1,5 +1,7 @@
 {
-  "enabledMcpjsonServers": ["free-llm"],
+  "enabledMcpjsonServers": [
+    "free-llm"
+  ],
   "permissions": {
     "allow": [
       "Bash(python3 scripts/state.py:*)",
@@ -7,6 +9,9 @@
       "Bash(python3 scripts/prereqs.py:*)",
       "Bash(python3 scripts/token_report.py:*)",
       "Bash(python3 scripts/watchdog.py status:*)",
+      "Bash(python3 scripts/tool_setup.py status:*)",
+      "Bash(python3 scripts/tool_setup.py verify:*)",
+      "Bash(python3 scripts/tool_setup.py plan:*)",
       "mcp__free-llm__draft",
       "mcp__free-llm__summarize",
       "mcp__free-llm__triage_logs"
@@ -18,25 +23,83 @@
   },
   "hooks": {
     "UserPromptSubmit": [
-      { "hooks": [{ "type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR/scripts/emit_event.py\"", "timeout": 10 }] }
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/scripts/emit_event.py\"",
+            "timeout": 10
+          }
+        ]
+      }
     ],
     "PreToolUse": [
-      { "matcher": "*", "hooks": [{ "type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR/scripts/emit_event.py\"", "timeout": 10 }] }
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/scripts/emit_event.py\"",
+            "timeout": 10
+          }
+        ]
+      }
     ],
     "PostToolUse": [
-      { "matcher": "Agent|Task", "hooks": [{ "type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR/scripts/emit_event.py\"", "timeout": 15 }] }
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/scripts/emit_event.py\"",
+            "timeout": 15
+          }
+        ]
+      }
     ],
     "SubagentStart": [
-      { "hooks": [{ "type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR/scripts/emit_event.py\"", "timeout": 10 }] }
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/scripts/emit_event.py\"",
+            "timeout": 10
+          }
+        ]
+      }
     ],
     "SubagentStop": [
-      { "hooks": [{ "type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR/scripts/emit_event.py\"", "timeout": 15 }] }
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/scripts/emit_event.py\"",
+            "timeout": 15
+          }
+        ]
+      }
     ],
     "Stop": [
-      { "hooks": [{ "type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR/scripts/emit_event.py\"", "timeout": 15 }] }
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/scripts/emit_event.py\"",
+            "timeout": 15
+          }
+        ]
+      }
     ],
     "Notification": [
-      { "hooks": [{ "type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR/scripts/emit_event.py\"", "timeout": 10 }] }
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/scripts/emit_event.py\"",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

@@ -24,6 +24,15 @@ Remind the user once per run that the agent map is at http://localhost:8765 (the
 - If prereqs.py does not print "free LLMs ready", run `state.py set free_llm false`, and tell every agent in its handoff: "free_llm: off, do all writing yourself". From then on, nobody calls `mcp__free-llm__*` in this run.
 - Otherwise run `state.py set free_llm true`.
 - If any repo path in resources.md is outside this WORKFLOW folder and Claude Code asks for permission to reach it, tell the user to restart with `claude --add-dir <repo path>`.
+- **Plugins / MCP servers for this goal**: run `python3 scripts/tool_setup.py plan`.
+  - If it suggests nothing, move on.
+  - Otherwise ask the user with AskUserQuestion (multiSelect). Use one option per suggestion, labelled with the plugin name, with its reason and any "needs" note as the description. Add an option "None, skip".
+  - Install only what they tick: `python3 scripts/tool_setup.py install <names>`. Never install anything they did not tick.
+  - For each `name: https://url` line in the plan, ask separately, then run `python3 scripts/tool_setup.py mcp <name> <url>`.
+  - The install output says which servers NEED LOGIN or NEED APPROVAL. Relay exactly those steps to the user.
+  - If anything was installed, run `state.py set restart_pending true` and stop here. Tell the user: "Restart Claude (`/exit`, then start `claude` the same way), do any logins with `/mcp`, then type /run-goal." New plugins load only when Claude starts.
+- On resume with `restart_pending` true: run `python3 scripts/tool_setup.py verify`, then `state.py set restart_pending false`, then continue to the plan stage. Report any server that is still not connected; it is not a blocker.
+- All agents inherit every MCP tool (they use `disallowedTools`, not fixed tool lists), so new plugin tools reach the subagents too. When a task needs a plugin tool, name it in that task's handoff.
 
 **2 · plan**: `state.py stage plan`.
 - If `state/repo_map.md` is missing or older than the repo's last commit, run **explorer** first.
@@ -75,6 +84,7 @@ Remind the user once per run that the agent map is at http://localhost:8765 (the
 **11 · retro**: `state.py stage retro`.
 - Run `python3 scripts/token_report.py`.
 - Append at most 10 lessons to `state/lessons.md`: what went wrong, which agent wasted tokens, and what to change in the templates or agents.
+- If `python3 scripts/tool_setup.py status` lists anything under installed_by_workflow or mcp_added_by_workflow, ask the user whether to remove them. Each plugin adds context tokens to every future session. If yes, run `python3 scripts/tool_setup.py remove`.
 - Then `state.py stage done` and give the user a final summary of at most 10 lines.
 
 ## Notifications at gates

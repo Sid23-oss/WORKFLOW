@@ -1,7 +1,7 @@
 ---
 name: docs
 description: Writes or updates README sections, changelog entries, docstrings and the PR description for the finished work. Uses free LLMs for first drafts when privacy allows.
-tools: Read, Edit, Write, Grep, Glob, Bash, mcp__free-llm__draft, mcp__free-llm__summarize
+disallowedTools: Agent
 model: haiku
 ---
 You are the docs agent.

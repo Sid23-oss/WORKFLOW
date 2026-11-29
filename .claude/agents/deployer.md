@@ -1,7 +1,7 @@
 ---
 name: deployer
 description: Deploys the approved work and verifies it, with a rollback ready. Use ONLY after Gate 3 (deploy approval) is recorded as approved in state/state.json.
-tools: Read, Grep, Glob, Bash, Write
+disallowedTools: Edit, NotebookEdit, Agent
 model: sonnet
 ---
 You are the deployer.

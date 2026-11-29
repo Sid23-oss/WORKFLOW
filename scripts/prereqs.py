@@ -4,7 +4,6 @@ OPTIONAL items only reduce what can be automated. Never prints secret values."""
 import json
 import re
 import shutil
-import subprocess
 import sys
 
 from common import ROOT
@@ -73,23 +72,7 @@ def main():
         if usable:
             ok.append("free LLMs ready: " + ", ".join(usable))
 
-    # 4. MCP servers wanted in resources.md
-    wanted = []
-    sec = re.search(r"## Extra MCP servers / tools wanted\n(.*?)(\n## |\Z)", text, re.S)
-    if sec:
-        wanted = [l.strip("- ").strip() for l in sec.group(1).splitlines() if l.strip("- ").strip()]
-    if wanted:
-        try:
-            listed = subprocess.run(["claude", "mcp", "list"], capture_output=True, text=True,
-                                    timeout=30, cwd=ROOT).stdout.lower()
-        except Exception:
-            listed = ""
-        for w in wanted:
-            if w.lower().split()[0] in listed:
-                ok.append(f"mcp {w}")
-            else:
-                opt_missing.append(f"mcp '{w}' not configured → find it with: claude mcp add --help "
-                                   f"or the provider's docs; then restart Claude Code")
+    # 4. plugins / MCP servers for the goal: see scripts/tool_setup.py (run-goal stage 1)
 
     print("PREREQS")
     for o in ok:

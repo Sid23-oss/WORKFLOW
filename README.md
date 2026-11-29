@@ -13,6 +13,10 @@ python3 dashboard/server.py       # agent map → http://localhost:8765 (leave i
 claude --add-dir /path/to/your/code-repo   # open Claude HERE (the control room), with access to your code repo
 ```
 
+**First start only** (one-time clicks that Claude Code asks of you, for security):
+- **Trust this folder** when asked. Until you do, Claude Code ignores the project's permission rules (for example the free-LLM tool allow-list).
+- **Approve the `free-llm` MCP server** when asked (or later with `/mcp`).
+
 Then, in Claude Code:
 
 1. `/intake`: fill `intake/profile.md` (once), then `goal.md` and `resources.md`. You can also edit the files by hand.
@@ -54,6 +58,28 @@ Open Claude in this WORKFLOW folder, not in your code repo. The code repo's path
 
 Secrets, keys, emails and credentials in URLs are always redacted. The router falls back to the next provider on rate limits, and finally to Claude.
 After adding keys, run `python3 mcp/free-llm-router/server.py --check`. Free model names change often, so edit `providers.json` if a provider reports a model missing.
+
+## Plugins and MCP servers per goal
+
+At the prereqs stage, `scripts/tool_setup.py plan` reads the goal and scans the repo, and suggests at most 5 plugins from the official marketplace (`claude-plugins-official`). Examples:
+- Python files → `pyright-lsp`
+- "TensorRT" in the goal → `nvidia-skills`
+- a web UI → `playwright`
+- `*.tf` files → `terraform`
+
+Anything you list under "Extra MCP servers / tools wanted" in `resources.md` comes first: either a plugin name, or `name: https://url` for a remote MCP server.
+
+You tick which ones to install. They install at **local scope** (this project only, nothing committed). Then:
+- restart Claude to load them;
+- log in with `/mcp` where needed (`tool_setup.py verify` tells you which ones).
+
+All agents use `disallowedTools` instead of fixed tool lists, so they get every MCP tool, including new ones. Read-only agents still can't edit, and no agent can start further agents.
+
+At the end (retro), `tool_setup.py remove` uninstalls them, because each plugin costs context tokens in every session.
+
+```bash
+python3 scripts/tool_setup.py plan | install <names> | verify | status | remove
+```
 
 ## Watchdog
 

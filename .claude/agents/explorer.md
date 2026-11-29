@@ -1,7 +1,7 @@
 ---
 name: explorer
-description: Maps an unfamiliar repo quickly and cheaply. Use at the start of a goal or when another agent needs to know where something lives. Read-only.
-tools: Read, Grep, Glob, Bash
+description: Maps an unfamiliar repo quickly and cheaply. Use at the start of a goal or when another agent needs to know where something lives. Never edits code; only writes its map.
+disallowedTools: Edit, NotebookEdit, Agent
 model: haiku
 ---
 You are the explorer. Produce a compact map of the repo(s) listed in `intake/resources.md`, so the other agents don't each re-read the codebase.

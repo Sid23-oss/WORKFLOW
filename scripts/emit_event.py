@@ -4,8 +4,10 @@ state/events.jsonl (the dashboard tails it), keeps track of which subagents are 
 refreshes token counts, and runs the watchdog on PreToolUse (exit 2 = block the call).
 
 Must never crash Claude Code: every error is swallowed and the call is allowed."""
+import fcntl
 import json
 import sys
+from pathlib import Path
 
 sys.path.insert(0, __import__("os").path.dirname(__file__))
 from common import STATE_DIR, append_event, now, read_json, write_json  # noqa: E402
@@ -31,18 +33,45 @@ def tool_summary(tool, tin):
 
 
 def who(data, live):
-    """Which agent made this call? Prefer fields from Claude Code, else infer."""
+    """Which agent made this call? Claude Code puts agent_id/agent_type on every call made
+    inside a subagent, so a call without them comes from the main session."""
     if data.get("agent_type"):
         return data["agent_type"]
     aid = data.get("agent_id")
-    if aid and aid in live.get("names", {}):
-        return live["names"][aid]
-    running = list(live.get("live", {}).values())
-    if len(running) == 1:
-        return running[0]["agent"]
-    if len(running) > 1:
-        return "subagents"  # parallel subagents and no id in the payload
+    if aid:
+        return live.get("names", {}).get(aid, f"agent-{aid[:6]}")
     return "supervisor"
+
+
+def last_text(transcript_path, limit=600):
+    """Final assistant text of a subagent transcript (its report to the supervisor)."""
+    try:
+        lines = open(transcript_path, encoding="utf-8", errors="replace").read().splitlines()
+    except (OSError, TypeError):
+        return ""
+    for line in reversed(lines[-200:]):
+        try:
+            d = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        msg = d.get("message") or {}
+        if d.get("type") == "assistant" or msg.get("role") == "assistant":
+            content = msg.get("content")
+            if isinstance(content, list):
+                content = " ".join(c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text")
+            if content:
+                return short(content, limit)
+    return ""
+
+
+def report(live, key, agent, text, info):
+    reported = live.setdefault("reported", [])
+    if key in reported:
+        return
+    reported.append(key)
+    del reported[:-300]
+    append_event({"kind": "report", "from": agent, "to": "supervisor", "agent": agent, "id": key,
+                  "text": text or "(finished)", "seconds": round(now() - info["start"], 1) if info else None})
 
 
 def handle(data):
@@ -74,17 +103,18 @@ def handle(data):
 
     elif ev == "PostToolUse" and tool in AGENT_TOOLS:
         key = data.get("tool_use_id")
-        info = live["live"].pop(key, None) if key else None
-        target = (info or {}).get("agent") or tin.get("subagent_type") or "general-purpose"
+        target = (live["live"].get(key) or {}).get("agent") or tin.get("subagent_type") or "general-purpose"
         resp = data.get("tool_response")
-        if isinstance(resp, dict):
-            content = resp.get("content") or resp
-            if isinstance(content, list):
-                content = " ".join(c.get("text", "") for c in content if isinstance(c, dict))
-            resp = content
-        append_event({"kind": "report", "from": target, "to": "supervisor", "agent": target, "id": key,
-                      "text": short(resp, 600),
-                      "seconds": round(now() - info["start"], 1) if info else None})
+        if isinstance(resp, dict) and (resp.get("isAsync") or resp.get("status") in ("async_launched", "running")):
+            # background agent: it is still working; SubagentStop reports when it really ends
+            append_event({"kind": "note", "agent": target, "id": key, "text": f"{target} running in background"})
+        else:
+            if isinstance(resp, dict):
+                content = resp.get("content") or resp
+                if isinstance(content, list):
+                    content = " ".join(c.get("text", "") for c in content if isinstance(c, dict))
+                resp = content
+            report(live, key, target, short(resp, 600), live["live"].pop(key, None) if key else None)
         refresh_tokens = True
 
     elif ev == "PreToolUse":
@@ -104,9 +134,17 @@ def handle(data):
             live["names"][aid] = atype
 
     elif ev == "SubagentStop":
-        aid = data.get("agent_id")
-        if aid and data.get("agent_type"):
-            live["names"][aid] = data["agent_type"]
+        aid, atype = data.get("agent_id"), data.get("agent_type") or "general-purpose"
+        if aid:
+            live["names"][aid] = atype
+        tpath = data.get("agent_transcript_path") or ""
+        meta = read_json(Path(tpath).with_suffix(".meta.json"), {}) if tpath else {}
+        key = meta.get("toolUseId")
+        if key not in live["live"]:  # no link in meta: take the oldest live agent of this type
+            key = next((k for k, v in sorted(live["live"].items(), key=lambda kv: kv[1]["start"])
+                        if v["agent"] == atype), key or f"{atype}-{aid}")
+        info = live["live"].pop(key, None)
+        report(live, key, atype, last_text(tpath), info)
         refresh_tokens = True
 
     elif ev == "Stop":
@@ -134,7 +172,11 @@ def handle(data):
 def main():
     try:
         data = json.load(sys.stdin)
-        msg = handle(data)
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        # parallel agents fire hooks at the same moment: take turns, or state updates get lost
+        with open(STATE_DIR / ".hook.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            msg = handle(data)
     except Exception as e:  # never break Claude Code
         try:
             append_event({"kind": "error", "agent": "watchdog", "text": f"hook error: {e!r}"})
