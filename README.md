@@ -2,49 +2,80 @@
 
 This is an automation tool for role-based automation of development work.
 
-It is a multi-agent SDLC pipeline on Claude Code. Claude Code is the supervisor: it plans, builds, tests, debugs and deploys through a team of subagents. Free LLM APIs (optional) take the low-risk text work. A watchdog script enforces the token budget and catches loops. A live agent map shows everything as it happens.
+It is a multi-agent SDLC pipeline on Claude Code, installed as a **Claude Code plugin**, so it works in **any project folder**, and in several projects at the same time. Claude Code is the supervisor: it plans, builds, tests, debugs and deploys through a team of subagents. Free LLM APIs (optional) take the low-risk text work. A watchdog script enforces the token budget and catches loops. Each project gets its own live agent map, and a hub lists them all.
 
-## Quick start
-
-```bash
-cd WORKFLOW
-cp .env.example .env     # optional: add free LLM keys
-./workflow.sh            # starts the dashboard + opens the split Terminator window
+```
+WORKFLOW (this repo = the plugin, installed once)
+   agents · skills · hooks · free-llm router · dashboard · wf command
+        │
+        ├── ~/projects/app-a/          ~/projects/app-b/        ← your projects
+        │     .workflow/intake/          .workflow/intake/        (goal, resources, feedback: committed)
+        │     .workflow/state/           .workflow/state/         (run data: git-ignored)
+        │     dashboard :8765            dashboard :8766
+        │
+        └── hub http://localhost:8760 lists every running project
+~/.workflow/   profile.md (you, once) · .env (free-LLM keys) · hub.json
 ```
 
-`./workflow.sh` starts the agent map at http://localhost:8765 in the background, then opens Terminator split into 5 panes:
+## Setup (once per machine)
+
+```bash
+git clone https://github.com/Sid23-oss/WORKFLOW.git ~/sidarth/SID-OSS-GIT/WORKFLOW   # if not cloned yet
+~/sidarth/SID-OSS-GIT/WORKFLOW/bin/wf setup
+```
+
+`wf setup` does four things:
+- creates `~/.workflow/` with your profile and a `.env` for free-LLM keys (it copies your old `WORKFLOW/.env` if there is one);
+- links `wf` into `~/.local/bin`;
+- adds this repo as a plugin marketplace;
+- installs the `workflow` plugin for your user.
+
+Because the marketplace is this local folder, Claude runs the plugin straight from it: `git pull` updates every project.
+
+## Start a project (new or existing folder)
+
+```bash
+wf init ~/projects/myapp      # once per project: .workflow/ + git (with a first commit) if needed
+cd ~/projects/myapp
+wf start                      # this project's dashboard + the hub + the split Terminator window
+```
+
+Then, in the **main Claude pane** (Claude now runs inside your project folder):
+1. `/workflow:intake`: describe the task; it fills `.workflow/intake/goal.md` and `resources.md` (and your profile the first time).
+2. `/workflow:run-goal`: runs the pipeline and stops at the 3 human gates. Say `continue` to resume any time.
+
+**First start in each project folder** (one-time clicks Claude Code asks of you, for security): **trust the folder**. Until you do, Claude Code ignores the project's permission rules that `wf init` wrote to `.claude/settings.json`.
+
+### Several projects at once
+Run `wf start` in each project folder. Each one gets:
+- its own Claude window, so its context and tokens are separate;
+- its own run state;
+- its own dashboard on the next free port (8765, 8766, …).
+
+`wf list` prints them all, and the **hub** at http://localhost:8760 shows each project's stage, running agents, tokens, and whether a gate is waiting for you. `wf stop` stops a project's dashboard.
+
+## The split terminal
 
 ```
 ┌───────────────────────────┬──────────────────────────────┐
-│ MAIN CLAUDE               │ AGENTS: each agent's status,  │
+│ MAIN CLAUDE · myapp       │ AGENTS: each agent's status,  │
 │ the only place you type,  │ task and last actions         │
 │ approve, log in and answer├──────────────────────────────┤
 │ the gates                 │ STREAM: every message and     │
 │                           │ tool call, live               │
-│ (opened with --add-dir    ├───────────────┬──────────────┤
-│  for every repo in        │ STATUS: stage,│ HELP: how to │
-│  resources.md)            │ tokens, guard │ steer agents │
+│                           ├───────────────┬──────────────┤
+│                           │ STATUS: stage,│ HELP         │
+│                           │ tokens, guard │              │
 └───────────────────────────┴───────────────┴──────────────┘
 ```
 
-The views only read the event log, so they cost **no tokens**. You can also run them anywhere:
-- `bin/watch stream`
-- `bin/watch board`
-- `bin/watch status`
-- `bin/watch agent developer`
+The right-hand panes only read the event log, so they cost **no tokens**. You can also run them anywhere in the project:
+- `wf watch stream`
+- `wf watch board`
+- `wf watch status`
+- `wf watch agent developer`
 
-Without Terminator: `./workflow.sh --no-term` starts only the dashboard, then run `claude --add-dir <repo>` yourself.
-
-**First start only** (one-time clicks that Claude Code asks of you, for security):
-- **Trust this folder** when asked. Until you do, Claude Code ignores the project's permission rules (for example the free-LLM tool allow-list).
-- **Approve the `free-llm` MCP server** when asked (or later with `/mcp`).
-
-Then, in the main Claude pane:
-
-1. `/intake`: fill `intake/profile.md` (once), then `goal.md` and `resources.md`. You can also edit the files by hand.
-2. `/run-goal`: runs the whole pipeline and stops at the 3 human gates. Say `continue` (or `/run-goal`) to resume at any time. The state lives in `state/state.json`.
-
-Open Claude in this WORKFLOW folder, not in your code repo. The code repo's path goes in `intake/resources.md` (`local_path:`). Free LLM keys are optional: without them, Claude does all the work.
+Without Terminator, `wf start --no-term` starts the dashboards only; then run `claude` in the project folder yourself.
 
 ## Steering one agent while it works
 
@@ -58,96 +89,102 @@ The supervisor forwards it to the running agent with SendMessage (tested: the ag
 
 Why only through the main window? Agents rightly ignore instructions that appear inside tool output, because that is how prompt injection works. Nothing is allowed to type into the main window for you either, or an agent could approve its own permission prompts. So you stay the only approver.
 
-## Agents tab (view, edit, create, switch off)
+## Agents (view, edit per project, create, switch off)
 
-The dashboard's **Agents** tab shows every agent: its role, model, MCP access, whether it can edit code, and its blocked tools. From there you can:
-- **Edit:** change the role line, model, blocked tools or instructions.
-- **Create agent:** start from a blank role or a copy of an existing agent.
-- **Switch off / on:** the file is renamed to `.md.off`.
+The dashboard's **Agents** tab shows every role: its model, MCP access, whether it can edit code, its blocked tools, and where it comes from:
+- **default**: the plugin's agent. Claude uses it as `workflow:<name>`.
+- **edited for this project**: your override, in the project's `.claude/agents/<name>.md`. Claude uses it as `<name>`. Use **Revert to default** to drop it.
+- **this project only**: a new role you created for this project.
 
-Changes are saved to `.claude/agents/` and Claude Code uses them for the **next** agent it starts, with no restart. The previous version is kept in `state/agent_backups/`. The page only accepts changes from itself: localhost only, with a per-start secret token.
+Edits never change other projects. **Switch off** hides a role from this project's supervisor (listed in `.workflow/agents_off.json`). The supervisor reads `wf agents` at the start of each run to pick the right `subagent_type` for every role. Changes apply to the next agent it starts, with no restart. Old versions are kept in `.workflow/state/agent_backups/`.
+
+The page only accepts changes from itself: localhost only, with a per-start secret token.
 
 ## The pipeline
 
 | # | Stage | Who |
 |---|---|---|
 | 0 | intake check | supervisor |
-| 1 | prerequisites (tools, repo, keys, MCPs) | `scripts/prereqs.py` |
-| 2 | plan | explorer → architect → `state/plan.md` |
+| 1 | prerequisites (tools, repo, keys, plugins for this goal) | `wf prereqs`, `wf tools plan` |
+| 2 | plan | explorer → architect → `.workflow/state/plan.md` |
 | 3 | **Gate 1: plan approval** (loops until you approve; request changes in plain words) | you |
-| 4 | build, up to 3 tasks in parallel on worktrees | developer / domain-* |
+| 4 | build, up to 3 tasks in parallel on git worktrees | developer / domain-* |
 | 5 | auto test ↔ debug (max 3 rounds) + review | tester, debugger, reviewer |
-| 6 | **Gate 2: your review and manual testing** → `intake/human_feedback.md` | you |
+| 6 | **Gate 2: your review and manual testing** → `.workflow/intake/human_feedback.md` | you |
 | 7 | fix your feedback → retest → back to Gate 2 | debugger, developer, tester |
-| 8 | polish (the "finetuning" pass): your prompt-based edits → `intake/polish_requests.md` | developer, tester, docs |
+| 8 | polish (the "finetuning" pass): your prompt-based edits → `.workflow/intake/polish_requests.md` | developer, tester, docs |
 | 9 | **Gate 3: deploy approval** (deploy / PR only / not yet) | you |
 | 10 | deploy, with health check and auto-rollback | deployer |
-| 11 | retro → `state/lessons.md` (used by the next plan) + token report | supervisor |
+| 11 | retro → `.workflow/state/lessons.md` + token report | supervisor |
 
 ## Where tokens are saved
 
-- Agents pass short handoff files (`state/handoffs/`), not chat history. Agent replies are 8 lines at most.
+- Agents pass short handoff files (`.workflow/state/handoffs/`), not chat history. Agent replies are 8 lines at most.
 - Model per job: opus for plan and review only, sonnet for code, haiku for exploring, running tests and docs.
-- The free-LLM MCP server (`mcp/free-llm-router`) takes docs, PR and commit text, summaries and log triage.
+- The free-LLM MCP server takes docs, PR and commit text, summaries and log triage.
 - The watchdog is a plain script, so it costs 0 tokens.
-- `python3 scripts/token_report.py` shows per-agent usage.
+- `wf tokens` shows per-agent usage.
 
 ## Free LLMs and privacy
 
-`privacy:` in `intake/resources.md` controls everything:
+Keys live in `~/.workflow/.env`, shared by all projects and never inside a repo. `privacy:` in each project's `.workflow/intake/resources.md` controls what that project may send:
 - `secret`: never used.
-- `internal`: only Groq and Cerebras, with redacted text.
-- `open`: all providers.
+- `internal`: only providers allowed for company code (Groq), with redacted text.
+- `open`: all switched-on providers.
 
 Secrets, keys, emails and credentials in URLs are always redacted. The router falls back to the next provider on rate limits, and finally to Claude.
-After adding keys, run `python3 mcp/free-llm-router/server.py --check`. Free model names change often, so edit `providers.json` if a provider reports a model missing.
+
+- `wf free-llm-check` tests each provider.
+- Switch providers on or off, or change model names, in `mcp/free-llm-router/providers.json`.
 
 ## Plugins and MCP servers per goal
 
-At the prereqs stage, `scripts/tool_setup.py plan` reads the goal and scans the repo, and suggests at most 5 plugins from the official marketplace (`claude-plugins-official`). Examples:
+At the prereqs stage, `wf tools plan` reads the goal and scans the repo, and suggests at most 5 plugins from the official marketplace. Examples:
 - Python files → `pyright-lsp`
 - "TensorRT" in the goal → `nvidia-skills`
 - a web UI → `playwright`
 - `*.tf` files → `terraform`
 
-Anything you list under "Extra MCP servers / tools wanted" in `resources.md` comes first: either a plugin name, or `name: https://url` for a remote MCP server.
+Anything under "Extra MCP servers / tools wanted" in `resources.md` comes first.
 
-You tick which ones to install. They install at **local scope** (this project only, nothing committed). Then:
-- restart Claude to load them;
-- log in with `/mcp` where needed (`tool_setup.py verify` tells you which ones).
+You tick which ones to install. They install at **local scope** (this project only). Restart Claude to load them, and log in with `/mcp` where `wf tools verify` says so. At retro, `wf tools remove` uninstalls them again.
 
-All agents use `disallowedTools` instead of fixed tool lists, so they get every MCP tool, including new ones. Read-only agents still can't edit, and no agent can start further agents.
-
-At the end (retro), `tool_setup.py remove` uninstalls them, because each plugin costs context tokens in every session.
-
-```bash
-python3 scripts/tool_setup.py plan | install <names> | verify | status | remove
-```
+All agents use `disallowedTools` instead of fixed tool lists, so they get every MCP tool. Read-only agents still can't edit, and no agent can start further agents.
 
 ## Watchdog
 
-The watchdog runs on every tool call, through the PreToolUse hook. It pauses the run if any of these happen:
+Runs on every tool call (PreToolUse hook) and pauses the run if:
 - tokens go over the budget (`budget:` in goal.md)
 - the same call repeats 6 times in the last 25
 - a subagent runs for more than 45 minutes
 
-Tune the limits in `state/watchdog.json` (keys: `loop_repeats`, `loop_window`, `subagent_timeout_min`, `enabled`).
-
 ```bash
-python3 scripts/watchdog.py status
-python3 scripts/watchdog.py resume [--budget 2000000]
+wf watchdog status
+wf watchdog resume [--budget 2000000]
 ```
+
+The hooks run in every Claude session (that is how plugins work), but they do nothing in folders without `.workflow/`.
+
+## Versioning (for changes to WORKFLOW itself)
+
+- Every change goes on its own branch (`feat/...`, `fix/...`) and is merged with a pull request, so each change is visible on GitHub as one PR.
+- `CHANGELOG.md` gets an entry, and `.claude-plugin/plugin.json` gets the new version.
+- After merging, tag the release: `git tag -a vX.Y.Z -m "..." && git push origin vX.Y.Z`.
+- To go back to an older version: `git checkout v0.1.0`.
 
 ## Layout
 
 ```
-intake/        your input templates: profile, goal, resources, human_feedback, polish_requests
-.claude/       agents/ (8 core + 4 domain packs), skills/ (run-goal, intake), settings.json (hooks, permissions)
-.mcp.json      registers the free-llm MCP server
-mcp/           free-llm-router (stdlib MCP server + providers.json)
-scripts/       state.py, check_intake.py, prereqs.py, tool_setup.py, emit_event.py (hooks), watchdog.py,
-               tokens.py, token_report.py, watch.py (terminal views)
-workflow.sh    launcher: dashboard + Terminator layout (terminal/pane.sh); bin/watch
-dashboard/     server.py + agents_api.py + index.html (agent map, stream, agent details, Agents editor tab)
-state/         run state, events.jsonl, handoffs, reports (git-ignored)
+.claude-plugin/   plugin.json (name, version) · marketplace.json (lets `wf setup` install from this folder)
+agents/           8 core + 4 domain roles (plugin defaults)
+skills/           run-goal, intake            (/workflow:run-goal, /workflow:intake)
+hooks/hooks.json  event log, tokens, watchdog (no-op outside .workflow projects)
+.mcp.json         free-llm MCP server
+mcp/              free-llm-router (stdlib MCP server + providers.json)
+scripts/          common.py (paths), state, check_intake, prereqs, tool_setup, emit_event, watchdog,
+                  tokens, token_report, watch
+dashboard/        server.py (one per project) · hub.py · agents_api.py · index.html
+bin/wf            the command: setup · init · start · stop · list · hub · state · agents · tools · …
+terminal/         pane.sh (Terminator panes)
+templates/        intake/*.md (copied by wf init) · profile.md · project-settings.json
 ```
