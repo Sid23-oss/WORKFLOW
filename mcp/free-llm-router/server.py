@@ -23,9 +23,11 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = Path(os.environ.get("CLAUDE_PROJECT_DIR") or HERE.parent.parent)
+sys.path.insert(0, str(HERE.parent.parent / "scripts"))
+import common  # noqa: E402  (project + key locations)
+ROOT = common.ROOT
 CONF = json.loads((HERE / "providers.json").read_text())
-EVENTS = ROOT / "state" / "events.jsonl"
+EVENTS = common.EVENTS
 COOLDOWN = {}
 
 SYSTEM = ("You are a precise technical writing assistant for a software engineer. "
@@ -46,19 +48,11 @@ REDACT = [
 
 
 def load_env():
-    env = dict(os.environ)
-    p = ROOT / ".env"
-    if p.exists():
-        for line in p.read_text().splitlines():
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                k, v = line.split("=", 1)
-                env.setdefault(k.strip(), v.strip().strip('"').strip("'"))
-    return env
+    return common.load_env()
 
 
 def privacy():
-    p = ROOT / "intake" / "resources.md"
+    p = common.INTAKE / "resources.md"
     if p.exists():
         m = re.search(r"^privacy:\s*(\w+)", re.sub(r"<!--.*?-->", "", p.read_text(), flags=re.S), re.M)
         if m:
@@ -73,6 +67,8 @@ def redact(text):
 
 
 def log(event):
+    if not common.is_project():
+        return
     try:
         EVENTS.parent.mkdir(parents=True, exist_ok=True)
         event.setdefault("ts", round(time.time(), 3))
@@ -234,12 +230,12 @@ def check():
             print(f"  {p['name']:<11} off      (set \"enabled\": true in providers.json to use it)")
             continue
         if not env.get(p["key_env"]):
-            print(f"  {p['name']:<11} no key   → {p['signup']}  (set {p['key_env']} in .env)")
+            print(f"  {p['name']:<11} no key   → {p['signup']}  (set {p['key_env']} in ~/.workflow/.env)")
             continue
         allowed = "" if level in p["allowed_privacy"] else f"  [not used at privacy={level}]"
         q = resolve(p, env)
         if not q:
-            print(f"  {p['name']:<11} key set, but missing {', '.join(p.get('extra_env', []))} in .env")
+            print(f"  {p['name']:<11} key set, but missing {', '.join(p.get('extra_env', []))} in ~/.workflow/.env")
             continue
         p = q
         try:

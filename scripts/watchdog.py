@@ -7,7 +7,7 @@ Rules (tune in state/watchdog.json):
   loop     same agent + tool + input repeated >= loop_repeats times in the last loop_window calls
   timeout  a subagent has been running longer than subagent_timeout_min
 
-CLI (the user runs these, e.g. with `! python3 scripts/watchdog.py resume`):
+CLI (the user runs these, e.g. with `! wf watchdog resume`):
   watchdog.py status
   watchdog.py resume [--budget N]     clear the pause (optionally raise the budget)
   watchdog.py pause "<reason>"
@@ -21,7 +21,7 @@ from common import PAUSE, STATE_DIR, TOKENS, append_event, goal_budget, load_sta
 CFG = STATE_DIR / "watchdog.json"
 MEM = STATE_DIR / "watchdog_mem.json"
 DEFAULTS = {"loop_repeats": 6, "loop_window": 25, "subagent_timeout_min": 45, "enabled": True}
-ALWAYS_ALLOWED = ("watchdog.py", "state.py show", "token_report.py")
+ALWAYS_ALLOWED = ("watchdog.py", "state.py show", "token_report.py", "wf watchdog", "wf state show", "wf tokens")
 
 
 def cfg():
@@ -38,7 +38,7 @@ def pause(reason: str):
 def _msg(reason):
     return (f"WATCHDOG PAUSED THE RUN: {reason}\n"
             "Supervisor: stop delegating and tell the user. They resume with "
-            "`! python3 scripts/watchdog.py resume` (add `--budget N` to raise the token budget).")
+            "`! wf watchdog resume` (add `--budget N` to raise the token budget).")
 
 
 def check(agent: str, data: dict):

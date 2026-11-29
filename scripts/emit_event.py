@@ -10,11 +10,16 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, __import__("os").path.dirname(__file__))
-from common import STATE_DIR, append_event, now, read_json, write_json  # noqa: E402
+from common import STATE_DIR, append_event, is_project, now, read_json, write_json  # noqa: E402
 
 LIVE = STATE_DIR / "agents_live.json"
 COUNTER = STATE_DIR / "hook_counter.json"
 AGENT_TOOLS = ("Agent", "Task")
+
+
+def norm(name):
+    """Plugin agents arrive as 'workflow:explorer'; show and store them as 'explorer'."""
+    return name.split(":", 1)[1] if isinstance(name, str) and name.startswith("workflow:") else name
 
 
 def short(v, n=200):
@@ -36,7 +41,7 @@ def who(data, live):
     """Which agent made this call? Claude Code puts agent_id/agent_type on every call made
     inside a subagent, so a call without them comes from the main session."""
     if data.get("agent_type"):
-        return data["agent_type"]
+        return norm(data["agent_type"])
     aid = data.get("agent_id")
     if aid:
         return live.get("names", {}).get(aid, f"agent-{aid[:6]}")
@@ -94,7 +99,7 @@ def handle(data):
                           "text": short(prompt, 300)})
 
     elif ev == "PreToolUse" and tool in AGENT_TOOLS:
-        target = tin.get("subagent_type") or "general-purpose"
+        target = norm(tin.get("subagent_type") or "general-purpose")
         src = who(data, live)
         key = data.get("tool_use_id") or f"{target}-{now()}"
         live["live"][key] = {"agent": target, "start": now(), "task": short(tin.get("description", ""), 120)}
@@ -108,7 +113,7 @@ def handle(data):
 
     elif ev == "PostToolUse" and tool in AGENT_TOOLS:
         key = data.get("tool_use_id")
-        target = (live["live"].get(key) or {}).get("agent") or tin.get("subagent_type") or "general-purpose"
+        target = (live["live"].get(key) or {}).get("agent") or norm(tin.get("subagent_type")) or "general-purpose"
         resp = data.get("tool_response")
         if isinstance(resp, dict) and (resp.get("isAsync") or resp.get("status") in ("async_launched", "running")):
             # background agent: it is still working; SubagentStop reports when it really ends
@@ -133,7 +138,7 @@ def handle(data):
     elif ev == "PreToolUse":
         src = who(data, live)
         e = {"kind": "tool", "agent": src, "tool": tool, "text": tool_summary(tool, tin)}
-        if tool.startswith("mcp__free-llm__"):
+        if tool.startswith(("mcp__free-llm__", "mcp__plugin_workflow_free-llm__")):
             e.update({"kind": "delegate", "from": src, "to": "free-llm", "text": f"{tool.split('__')[-1]}: "
                       + short(tin.get("task") or tin.get("focus") or "", 120)})
         append_event(e)
@@ -142,12 +147,12 @@ def handle(data):
             block_msg = msg
 
     elif ev == "SubagentStart":
-        aid, atype = data.get("agent_id"), data.get("agent_type")
+        aid, atype = data.get("agent_id"), norm(data.get("agent_type"))
         if aid and atype:
             live["names"][aid] = atype
 
     elif ev == "SubagentStop":
-        aid, atype = data.get("agent_id"), data.get("agent_type") or "general-purpose"
+        aid, atype = data.get("agent_id"), norm(data.get("agent_type")) or "general-purpose"
         if aid:
             live["names"][aid] = atype
         tpath = data.get("agent_transcript_path") or ""
@@ -185,6 +190,8 @@ def handle(data):
 def main():
     try:
         data = json.load(sys.stdin)
+        if not is_project():
+            return 0  # plugin hooks run in every Claude session: do nothing outside workflow projects
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         # parallel agents fire hooks at the same moment: take turns, or state updates get lost
         with open(STATE_DIR / ".hook.lock", "w") as lock:

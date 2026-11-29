@@ -22,7 +22,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from common import ROOT, STATE_DIR, append_event, read_json, write_json
+from common import INTAKE, PROFILE, ROOT, STATE_DIR, append_event, read_json, write_json
 
 MARKET = "claude-plugins-official"
 MARKET_FILE = Path.home() / ".claude/plugins/marketplaces" / MARKET / ".claude-plugin/marketplace.json"
@@ -90,7 +90,7 @@ def user_text(path: Path) -> str:
 
 
 def repo_paths():
-    res = text_of(ROOT / "intake" / "resources.md")
+    res = text_of(INTAKE / "resources.md")
     out = []
     for p in re.findall(r"local_path:[ \t]*(\S+)", res):
         path = Path(p).expanduser()
@@ -128,12 +128,12 @@ def installed():
 
 
 def plan():
-    goal = re.sub(r"^#\s*Goal:\s*", "", text_of(ROOT / "intake" / "goal.md").split("\n", 1)[0]) + "\n" \
-        + user_text(ROOT / "intake" / "goal.md")
-    res = text_of(ROOT / "intake" / "resources.md")
-    prof = text_of(ROOT / "intake" / "profile.md")
+    goal = re.sub(r"^#\s*Goal:\s*", "", text_of(INTAKE / "goal.md").split("\n", 1)[0]) + "\n" \
+        + user_text(INTAKE / "goal.md")
+    res = text_of(INTAKE / "resources.md")
+    prof = text_of(PROFILE)
     ticked = " ".join(re.findall(r"\[[xX]\]\s*(.+)", prof))
-    text = f"{goal}\n{user_text(ROOT / 'intake' / 'resources.md')}\n{ticked}".lower()
+    text = f"{goal}\n{user_text(INTAKE / 'resources.md')}\n{ticked}".lower()
     wanted_sec = re.search(r"## Extra MCP servers / tools wanted\n(.*?)(\n## |\Z)", res, re.S)
     wanted = [l.strip("- ").strip() for l in (wanted_sec.group(1).splitlines() if wanted_sec else []) if l.strip("- ").strip()]
 
