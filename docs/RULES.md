@@ -32,6 +32,9 @@ These rules apply to every Claude session that changes this repository. Follow t
 
 Don't rename a branch that has an open PR. GitHub closes the PR instead of moving it (that happened to PR #1).
 
+### Project files
+If a version changes anything `wf init` writes into projects (settings, templates, folders), bump `SCHEMA` in `scripts/migrate.py` and add an idempotent step. That step only adds what's missing, backs files up first, and never commits. Test it on a project made by the previous version.
+
 ## 2. The local folder is the live plugin
 
 The `workflow` plugin is installed from this folder and runs **directly from it**, so whatever branch is checked out here is what all of the user's projects use.

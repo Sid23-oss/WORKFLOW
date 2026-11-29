@@ -12,6 +12,18 @@ All notable changes to WORKFLOW. Versions follow `MAJOR.MINOR.PATCH`. Each versi
   - Plan limit hits are recorded with the `StopFailure` hook.
   - Shown in the status line, the STATUS pane, the dashboard header and the hub. Thresholds can be set with `wf usage set`.
 - `wf usage` command.
+- **Automatic project upgrades**: each project records its WORKFLOW schema in `.workflow/project.json`.
+  - Outdated projects are upgraded on session start and on `wf start`: only missing things are added, with backups, and nothing is committed.
+  - `wf upgrade [--all]`; `~/.workflow/projects.json` lists every project.
+- **Developer skill/agent plugins** in the tool plan: `pr-review-toolkit`, `feature-dev`, `claude-security`, `code-modernization`, `commit-commands`, each shown with what it ships.
+- **Installed plugin agents** appear in `wf agents` and the dashboard (e.g. `pr-review-toolkit:code-reviewer`), so the architect can plan with them.
+- **Agent skills**: agents can preload skills (`skills:`). The dashboard shows each agent's `.md` plus its skills; the editor has a Skills field; there is a Project skills section.
+- **Architect drafts new roles and skills** when no role fits (`.workflow/state/drafts/`), using only local examples and approved reference sources. `wf drafts list|validate|show|approve|reject|examples|sources`. Drafts are approved or rejected per item at Gate 1.
+- **`wf promote agent|skill <name>`** and a Promote button: copies a project role or skill into WORKFLOW on a `release/` branch in a dev worktree (never main, never pushed).
+
+### Changed
+- Free-LLM keys are read only from `~/.workflow/.env`, no longer from the WORKFLOW folder (Claude Code copies that folder, untracked files included, into its plugin cache). `wf setup` warns if an old `.env` is still there.
+- The supervisor pastes `wf agents` into the architect's handoff.
 
 ## [0.2.0] — multi-project plugin
 

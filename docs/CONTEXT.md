@@ -74,6 +74,14 @@ History:
 - Headless `claude -p` runs don't run the status line. Simulate usage by piping status-line JSON into `wf usage statusline`.
 - The user has two Pro accounts. Automatically rotating accounts to get around limits was **declined** (likely against Anthropic's terms); the usage-saver is the chosen approach.
 
+## Project upgrades, skills, drafts (v0.3.0)
+- **Project schema**: `scripts/migrate.py` (`SCHEMA`, `STEPS`). Every release that changes what `wf init` writes into projects must bump `SCHEMA` and add an idempotent step. Steps only add, back up first, and never commit. The step runs from the SessionStart hook and from `wf start`.
+- **The installed plugin runs live** from the source folder (the MCP server path was checked in a live session). But Claude Code also copies the folder, **including untracked files like `.env`**, into `~/.claude/plugins/cache/<market>/<plugin>/<version>/`. So keys must never be kept in the WORKFLOW folder.
+- **Preloaded skills**: agent frontmatter `skills:` (a YAML list). Verified: a project skill (`bag-replay`) and a plugin skill, by both `tp:mango` and plain `mango`, are injected into the subagent. Subagents can still call other skills through the Skill tool.
+- **Installed plugins**: `~/.claude/plugins/installed_plugins.json` → `installPath`, plus scope / project path. `agents_api.installed_plugin_roots()` lists user-scope plugins and this project's local-scope ones.
+- **Drafts**: the architect writes to `.workflow/state/drafts/`, and `wf drafts validate` enforces the rules. A real haiku architect produced valid drafts when asked. When it wasn't asked, it reasonably chose "none".
+- In headless tests, subagents' `wf` calls may be refused if they combine commands (`cd … && wf`), so the instructions say to run plain `wf` commands.
+
 ## How to test
 ```bash
 SB=<scratch>/t; export WF_HOME=$SB/home

@@ -89,12 +89,38 @@ The supervisor forwards it to the running agent with SendMessage (tested: the ag
 
 Why only through the main window? Agents rightly ignore instructions that appear inside tool output, because that is how prompt injection works. Nothing is allowed to type into the main window for you either, or an agent could approve its own permission prompts. So you stay the only approver.
 
+## Keeping projects up to date
+
+When WORKFLOW gets a new version, the files it put in each project (permissions, status line, templates) can be out of date. They are upgraded **automatically**:
+- when you open Claude in the project (SessionStart hook), and on `wf start`;
+- each project records its version in `.workflow/project.json`;
+- only missing things are added, so your own edits are kept;
+- every changed file is backed up to `.workflow/state/backups/<time>/`;
+- nothing is committed for you, so you see the changes in `git status`.
+
+```bash
+wf upgrade            # this project now
+wf upgrade --all      # every project you have initialised (~/.workflow/projects.json)
+```
+
 ## Agents (view, edit per project, create, switch off)
 
 The dashboard's **Agents** tab shows every role: its model, MCP access, whether it can edit code, its blocked tools, and where it comes from:
 - **default**: the plugin's agent. Claude uses it as `workflow:<name>`.
 - **edited for this project**: your override, in the project's `.claude/agents/<name>.md`. Claude uses it as `<name>`. Use **Revert to default** to drop it.
 - **this project only**: a new role you created for this project.
+
+Agents from **installed plugins** (for example `pr-review-toolkit:code-reviewer`) are listed too. You can't edit them, but you can create a project role as a copy of one.
+
+**Skills per agent:** an agent can preload skills (`skills:` in its file). The card shows them, **View** shows the agent's `.md` file plus the full text of each skill, and **Edit** lets you change the list. The **Project skills** section lists every skill and which agents use it.
+
+**New roles and skills, drafted by the architect:**
+- When no existing role fits, the architect drafts a new agent and/or skill into `.workflow/state/drafts/`. It prefers adding a skill to an existing role, because that costs fewer tokens.
+- For format and style it may read **only** local examples and `wf drafts sources` (Anthropic's skills repo, the official marketplace, and marketplaces you added). It never installs anything from them.
+- `wf drafts validate` checks every draft.
+- At **Gate 1** you see each draft (and can read it in the dashboard under "Waiting for approval"), and approve or reject each one. Only approved drafts move to the project's `.claude/`.
+
+**Promote** copies a project agent or skill into WORKFLOW for every project. It commits on a `release/` branch in a separate dev folder (never `main`, never pushed), and it reaches all projects after that version is merged.
 
 Edits never change other projects. **Switch off** hides a role from this project's supervisor (listed in `.workflow/agents_off.json`). The supervisor reads `wf agents` at the start of each run to pick the right `subagent_type` for every role. Changes apply to the next agent it starts, with no restart. Old versions are kept in `.workflow/state/agent_backups/`.
 
@@ -127,7 +153,7 @@ The page only accepts changes from itself: localhost only, with a per-start secr
 
 ## Free LLMs and privacy
 
-Keys live in `~/.workflow/.env`, shared by all projects and never inside a repo. `privacy:` in each project's `.workflow/intake/resources.md` controls what that project may send:
+Keys live in `~/.workflow/.env`, shared by all projects and never inside a repo. Don't keep a `.env` in the WORKFLOW folder: Claude Code copies the plugin folder (including untracked files) into its plugin cache. `privacy:` in each project's `.workflow/intake/resources.md` controls what that project may send:
 - `secret`: never used.
 - `internal`: only providers allowed for company code (Groq), with redacted text.
 - `open`: all switched-on providers.
@@ -139,11 +165,15 @@ Secrets, keys, emails and credentials in URLs are always redacted. The router fa
 
 ## Plugins and MCP servers per goal
 
-At the prereqs stage, `wf tools plan` reads the goal and scans the repo, and suggests at most 5 plugins from the official marketplace. Examples:
+At the prereqs stage, `wf tools plan` reads the goal and scans the repo, and suggests at most 6 plugins from the official marketplace (each with what it ships: agents, skills, commands, MCP). Examples:
 - Python files → `pyright-lsp`
 - "TensorRT" in the goal → `nvidia-skills`
 - a web UI → `playwright`
 - `*.tf` files → `terraform`
+- production / review work → `pr-review-toolkit` (6 review agents)
+- a new feature → `feature-dev`
+- login, auth or security → `claude-security` (17 agents, 6 skills)
+- legacy or refactoring → `code-modernization`
 
 Anything under "Extra MCP servers / tools wanted" in `resources.md` comes first.
 
