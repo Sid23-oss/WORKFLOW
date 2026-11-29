@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to WORKFLOW. Versions follow `MAJOR.MINOR.PATCH`; each release is a git tag (`git checkout v0.1.0` to go back).
+All notable changes to WORKFLOW. Versions follow `MAJOR.MINOR.PATCH`. Each version is built on a `release/vX.Y.Z` branch, merged into `main` by pull request, and tagged `vX.Y.Z` (`git checkout v0.1.0` to go back).
 
 ## [0.2.0] — multi-project plugin
 
@@ -11,7 +11,7 @@ All notable changes to WORKFLOW. Versions follow `MAJOR.MINOR.PATCH`; each relea
 - **Several projects at once**: one Claude window and one dashboard per project (ports 8765+), plus a **hub** at :8760 listing every running project (stage, running agents, tokens, waiting gates).
 - **Per-project agent overrides**: editing an agent in the dashboard saves `<project>/.claude/agents/<name>.md`; "Revert to default" drops it; "Switch off" is per project. `wf agents` tells the supervisor which `subagent_type` to use for each role.
 - `~/.workflow/` for things that belong to you: `profile.md`, `.env` (free-LLM keys), `hub.json`.
-- `CHANGELOG.md` and the versioning process (branch → PR → tag).
+- `CHANGELOG.md` and the versioning process (`release/vX.Y.Z` branch → PR → main → tag).
 
 ### Changed
 - Skills are namespaced: `/workflow:intake`, `/workflow:run-goal`. The free-LLM tools are `mcp__plugin_workflow_free-llm__*`.

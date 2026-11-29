@@ -167,10 +167,39 @@ The hooks run in every Claude session (that is how plugins work), but they do no
 
 ## Versioning (for changes to WORKFLOW itself)
 
-- Every change goes on its own branch (`feat/...`, `fix/...`) and is merged with a pull request, so each change is visible on GitHub as one PR.
-- `CHANGELOG.md` gets an entry, and `.claude-plugin/plugin.json` gets the new version.
-- After merging, tag the release: `git tag -a vX.Y.Z -m "..." && git push origin vX.Y.Z`.
-- To go back to an older version: `git checkout v0.1.0`.
+Every change gets its own **version branch**. `main` only receives complete versions.
+
+```
+main ──●─────────────────────●──────────────────●──   (only complete versions)
+        \                   / tag v0.2.0        /  tag v0.3.0
+         release/v0.2.0 ──●                    /
+                            release/v0.3.0 ──●──●
+```
+
+1. Start the next version from an up-to-date main:
+   ```bash
+   git switch main && git pull
+   git switch -c release/v0.3.0
+   ```
+   The branch is `release/vX.Y.Z`, not a bare `vX.Y.Z`, which would clash with the tag of the same name.
+2. Make all the changes for that version on the branch, in as many commits as needed.
+3. When the version is complete:
+   - set `version` in `.claude-plugin/plugin.json`;
+   - add the entry to `CHANGELOG.md`;
+   - push the branch and open a pull request into `main`, so every change of the version can be read on GitHub.
+4. Merge into `main`, then tag it:
+   ```bash
+   git switch main && git pull
+   git tag -a v0.3.0 -m "v0.3.0: ..." && git push origin v0.3.0
+   ```
+
+To go back to any version: `git checkout v0.1.0`.
+
+**The installed plugin runs live from this folder**, so whatever branch is checked out here is what all your projects use. Keep this folder on `main` and develop in a second working folder:
+```bash
+git worktree add ../WORKFLOW-dev -b release/v0.3.0
+```
+To try the dev version in a test project, run `claude --plugin-dir ../WORKFLOW-dev` (it applies to that session only).
 
 ## Layout
 
