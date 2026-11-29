@@ -6,7 +6,7 @@
     {
       "name": "groq",
       "base_url": "https://api.groq.com/openai/v1",
-      "model": "llama-3.3-70b-versatile",
+      "model": "openai/gpt-oss-120b",
       "key_env": "GROQ_API_KEY",
       "signup": "https://console.groq.com/keys",
       "allowed_privacy": [
@@ -17,7 +17,7 @@
     {
       "name": "nvidia",
       "base_url": "https://integrate.api.nvidia.com/v1",
-      "model": "meta/llama-3.3-70b-instruct",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b",
       "key_env": "NVIDIA_API_KEY",
       "signup": "https://build.nvidia.com (sign in, then 'Get API Key'; needs phone verification)",
       "allowed_privacy": [
@@ -38,7 +38,7 @@
     {
       "name": "google",
       "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-      "model": "gemini-2.5-flash",
+      "model": "gemini-flash-latest",
       "key_env": "GEMINI_API_KEY",
       "signup": "https://aistudio.google.com/apikey",
       "allowed_privacy": [

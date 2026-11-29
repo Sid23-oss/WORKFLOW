@@ -240,7 +240,7 @@ def check():
             continue
         p = q
         try:
-            text, tok = call_provider(p, env[p["key_env"]], [{"role": "user", "content": "Reply with: ok"}], 5)
+            text, tok = call_provider(p, env[p["key_env"]], [{"role": "user", "content": "Reply with: ok"}], 50)
             print(f"  {p['name']:<11} OK      model {p['model']} replied {text.strip()[:20]!r}{allowed}")
         except urllib.error.HTTPError as e:
             hint = " (model id may have changed: edit providers.json)" if e.code in (400, 404) else ""
