@@ -114,7 +114,7 @@ class Upgrade:
         hist.append({"from": have, "to": SCHEMA, "engine": engine_version(), "at": self.stamp,
                      "changes": self.changes})
         common.write_json(self.proj / ".workflow" / "project.json",
-                          {"schema": SCHEMA, "engine_version": engine_version(), "history": hist[-20:]})
+                          {**info, "schema": SCHEMA, "engine_version": engine_version(), "history": hist[-20:]})
         register(self.proj)
         return self.changes
 

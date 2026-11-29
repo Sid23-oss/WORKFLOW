@@ -19,7 +19,8 @@ History:
 |---|---|
 | **ENGINE** = this repo | agents/, skills/, hooks/hooks.json, .mcp.json, scripts/, dashboard/, mcp/free-llm-router/, templates/, bin/wf, terminal/pane.sh |
 | **PROJECT** = any folder with `.workflow/` | `.workflow/intake/` (goal, resources, human_feedback, polish_requests: committed), `.workflow/state/` (state.json, events.jsonl, tokens.json, handoffs/, PAUSED, agents_live.json: git-ignored), `.workflow/agents_off.json`, `.claude/agents/<name>.md` (per-project overrides), `.claude/settings.json` (permission allow-list written by `wf init`) |
-| **WF_HOME** = `~/.workflow/` | `profile.md` (the engineer, filled once), `.env` (free-LLM keys, chmod 600), `hub.json` (running dashboards) |
+| **WF_HOME** = `~/.workflow/` | `config.json` (path of the user's profile), `.env` (free-LLM keys, chmod 600), `hub.json` (running dashboards) |
+| **PROFILE** = the user's own .md/.txt, anywhere | READ-ONLY. Resolved by `scripts/user_profile.py`: project override (`.workflow/project.json` "profile") → `~/.workflow/config.json` "profile" → old filled `~/.workflow/profile.md`. The PreToolUse hook blocks Edit/Write on it; SessionStart tells Claude its path. Never make WORKFLOW write to it or ask the user to fill a template. |
 
 `scripts/common.py` is the single source of these paths. The project is found from `$WF_PROJECT`, then `$CLAUDE_PROJECT_DIR`, then the current folder, walking up to the first folder with `.workflow/`. `WF_HOME` can be overridden for tests.
 

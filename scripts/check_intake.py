@@ -4,7 +4,8 @@ Exit code 0 = all OK, 1 = something missing."""
 import re
 import sys
 
-from common import INTAKE, PROFILE, is_project
+from common import INTAKE, is_project
+import user_profile
 
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 PLACEHOLDER = re.compile(r"<[^>]*>")
@@ -42,7 +43,7 @@ def meaningful(lines) -> list:
 
 
 def check(name, required, extra=None):
-    path = PROFILE if name == "profile.md" else INTAKE / name
+    path = INTAKE / name
     if not path.exists():
         return [f"{name}: file missing ({path})"]
     sec = sections(path.read_text())
@@ -60,12 +61,6 @@ def check(name, required, extra=None):
         probs += extra(sec)
     return probs
 
-
-def profile_extra(sec):
-    domains = "\n".join(sec.get("Domains I work in   ", sec.get("Domains I work in", [])))
-    if not re.search(r"\[[xX]\]", domains):
-        return ["profile.md: tick at least one box under '## Domains I work in'"]
-    return []
 
 
 def resources_extra(sec):
@@ -85,7 +80,11 @@ def main():
         print("not inside a workflow project: run `wf init` in your project folder first")
         return 1
     probs = []
-    probs += check("profile.md", ["Role", "Main languages & frameworks"], profile_extra)
+    prof, src = user_profile.resolve()
+    if not prof:
+        probs.append("profile: none set. Ask the user for the path of their own profile file, then run: wf profile set <path>")
+    elif src != "old ~/.workflow/profile.md" and user_profile.problem(prof):
+        probs.append(f"profile: {user_profile.problem(prof)}")
     probs += check("goal.md", ["_title", "End outcome", "Acceptance criteria", "Major tasks",
                                "Testing", "Production / deploy", "Token budget"])
     probs += check("resources.md", ["Repositories", "Privacy", "How to build / run / test"],

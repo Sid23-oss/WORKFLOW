@@ -14,7 +14,7 @@ You coordinate the work; you do not write the product code yourself. Your contex
 - Run independent tasks in parallel: several Agent calls in one message. Give each parallel developer its own git worktree: `git worktree add ../<project>-<TASK> -b <prefix><TASK>`. Put that path in the handoff, and write the handoff paths as ABSOLUTE paths, because `.workflow/state/` is git-ignored and is not inside the worktree.
 
 ## This project
-All commands run in the project folder (the folder that contains `.workflow/`). The code repo is `local_path: .` in `.workflow/intake/resources.md` unless it lists others. The engineer's profile is `~/.workflow/profile.md`.
+All commands run in the project folder (the folder that contains `.workflow/`). The code repo is `local_path: .` in `.workflow/intake/resources.md` unless it lists others. The engineer's profile is the user's own file: run `wf profile path` once per run to get it, Read it, and put `Profile: <path> (read-only)` in the architect's and each domain agent's handoff. Never edit, copy or rewrite the profile. If there is none, ask the user for the path of their profile file and have them run `! wf profile set <path>`.
 
 ## Resume first
 Run `wf state show`. If a run exists and its stage is not `done`, continue from that stage. Otherwise start at stage 0 with `wf state init "<goal title>"`.

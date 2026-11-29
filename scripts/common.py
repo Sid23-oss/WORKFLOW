@@ -6,7 +6,8 @@ Three places:
               .workflow/intake/   goal, resources, feedback, polish (committed with the project)
               .workflow/state/    run state, events, tokens, handoffs (git-ignored)
   WF_HOME   ~/.workflow/: things that belong to you, not to a project
-              profile.md, .env (free-LLM keys), hub.json (running dashboards)
+              config.json (where your profile is), .env (free-LLM keys), hub.json (running dashboards)
+  PROFILE   your own profile file, anywhere: only read, never edited (see user_profile.py)
 
 The project is found like git finds a repo: $WF_PROJECT, else $CLAUDE_PROJECT_DIR, else the
 current folder, then walking up to the first folder that has .workflow/.

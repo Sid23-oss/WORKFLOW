@@ -37,7 +37,7 @@ PASSTHROUGH = {"state": "scripts/state.py", "check-intake": "scripts/check_intak
                "tools": "scripts/tool_setup.py", "tokens": "scripts/token_report.py", "watch": "scripts/watch.py",
                "watchdog": "scripts/watchdog.py", "agents": "dashboard/agents_api.py",
                "free-llm-check": "mcp/free-llm-router/server.py", "usage": "scripts/usage.py",
-               "upgrade": "scripts/migrate.py", "drafts": "scripts/drafts.py", "promote": "scripts/promote.py"}
+               "upgrade": "scripts/migrate.py", "drafts": "scripts/drafts.py", "promote": "scripts/promote.py", "profile": "scripts/user_profile.py"}
 
 
 def say(msg):
@@ -81,9 +81,8 @@ def cmd_setup(_args):
     home = common.WF_HOME
     home.mkdir(parents=True, exist_ok=True)
     os.chmod(home, 0o700)
-    if not common.PROFILE.exists():
-        shutil.copy(ENGINE / "templates" / "profile.md", common.PROFILE)
-        say(f"created {common.PROFILE}  (fill it once: /workflow:intake does it for you)")
+    import user_profile
+    say(user_profile.status_line())
     env = home / ".env"
     if (ENGINE / ".env").exists():
         say(f"WARNING: {ENGINE}/.env holds keys inside the plugin folder; Claude Code copies that folder into its"
@@ -206,6 +205,8 @@ def cmd_start(args):
     common.WF_HOME.mkdir(parents=True, exist_ok=True)
     import migrate
     migrate.upgrade(proj)  # prints what changed, if anything
+    import user_profile
+    say(user_profile.status_line(proj))
     reg = registry()
     entry = reg["projects"].get(str(proj))
     if not entry:

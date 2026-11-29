@@ -14,7 +14,8 @@ WORKFLOW (this repo = the plugin, installed once)
         │     dashboard :8765            dashboard :8766
         │
         └── hub http://localhost:8760 lists every running project
-~/.workflow/   profile.md (you, once) · .env (free-LLM keys) · hub.json
+~/.workflow/   config.json (where your profile is) · .env (free-LLM keys) · hub.json
+your profile   your own .md/.txt file, anywhere: WORKFLOW only reads it
 ```
 
 ## Setup (once per machine)
@@ -25,7 +26,7 @@ git clone https://github.com/Sid23-oss/WORKFLOW.git ~/sidarth/SID-OSS-GIT/WORKFL
 ```
 
 `wf setup` does four things:
-- creates `~/.workflow/` with your profile and a `.env` for free-LLM keys (it copies your old `WORKFLOW/.env` if there is one);
+- creates `~/.workflow/` with a `.env` for free-LLM keys (it copies your old `WORKFLOW/.env` if there is one);
 - links `wf` into `~/.local/bin`;
 - adds this repo as a plugin marketplace;
 - installs the `workflow` plugin for your user.
@@ -33,6 +34,22 @@ git clone https://github.com/Sid23-oss/WORKFLOW.git ~/sidarth/SID-OSS-GIT/WORKFL
 Because the marketplace is this local folder, Claude runs the plugin straight from it: `git pull` updates every project.
 
 **Moved the folder?** Run `bin/wf setup` from the new place. It fixes the `wf` link and the plugin marketplace path. If you use a dev worktree, also run `git worktree repair ../WORKFLOW-dev` from the new folder. Then restart your Claude sessions.
+
+## Your profile (once)
+
+Keep your profile as your own Markdown or text file, wherever you like (it can be in its own git repo).
+Tell WORKFLOW where it is, once:
+
+```bash
+wf profile set ~/path/to/my-profile.md             # used by every project
+wf profile set ~/path/to/robotics.md --project     # optional: this project only (run inside it)
+wf profile show                                    # which one this project uses
+```
+
+- WORKFLOW **only reads** it. It never edits, copies or commits it, and the hooks block Claude and every agent from editing it.
+- `wf start` and every Claude session in a project show which profile is in use. Each run reads the file as it is then, so your edits apply to the next run.
+- Write it however you like: role, domains, stack, style, things agents must never do. `templates/profile.md` is only an example of what's useful.
+- It must be outside the WORKFLOW folder (Claude Code copies that folder into its plugin cache).
 
 ## Start a project (new or existing folder)
 
@@ -43,7 +60,7 @@ wf start                      # this project's dashboard + the hub + the split T
 ```
 
 Then, in the **main Claude pane** (Claude now runs inside your project folder):
-1. `/workflow:intake`: describe the task; it fills `.workflow/intake/goal.md` and `resources.md` (and your profile the first time).
+1. `/workflow:intake`: describe the task; it fills `.workflow/intake/goal.md` and `resources.md`, and reads your profile.
 2. `/workflow:run-goal`: runs the pipeline and stops at the 3 human gates. Say `continue` to resume any time.
 
 **First start in each project folder** (one-time clicks Claude Code asks of you, for security): **trust the folder**. Until you do, Claude Code ignores the project's permission rules that `wf init` wrote to `.claude/settings.json`.
@@ -271,5 +288,5 @@ scripts/          common.py (paths), state, check_intake, prereqs, tool_setup, e
 dashboard/        server.py (one per project) · hub.py · agents_api.py · index.html
 bin/wf            the command: setup · init · start · stop · list · hub · state · agents · tools · …
 terminal/         pane.sh (Terminator panes)
-templates/        intake/*.md (copied by wf init) · profile.md · project-settings.json
+templates/        intake/*.md (copied by wf init) · profile.md (an example only) · project-settings.json
 ```

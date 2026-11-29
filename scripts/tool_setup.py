@@ -22,7 +22,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from common import INTAKE, PROFILE, ROOT, STATE_DIR, append_event, read_json, write_json
+import user_profile
+from common import INTAKE, ROOT, STATE_DIR, append_event, read_json, write_json
 
 MARKET = "claude-plugins-official"
 MARKET_FILE = Path.home() / ".claude/plugins/marketplaces" / MARKET / ".claude-plugin/marketplace.json"
@@ -160,7 +161,8 @@ def plan():
     goal = re.sub(r"^#\s*Goal:\s*", "", text_of(INTAKE / "goal.md").split("\n", 1)[0]) + "\n" \
         + user_text(INTAKE / "goal.md")
     res = text_of(INTAKE / "resources.md")
-    prof = text_of(PROFILE)
+    prof = text_of(user_profile.resolve()[0]) if user_profile.resolve()[0] else ""
+    # only ticked boxes count: skills listed in a free-form profile shouldn't add plugins to every project
     ticked = " ".join(re.findall(r"\[[xX]\]\s*(.+)", prof))
     text = f"{goal}\n{user_text(INTAKE / 'resources.md')}\n{ticked}".lower()
     wanted_sec = re.search(r"## Extra MCP servers / tools wanted\n(.*?)(\n## |\Z)", res, re.S)

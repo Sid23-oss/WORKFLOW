@@ -16,4 +16,4 @@ You are the docs agent.
 - When finished, write `.workflow/state/handoffs/<TASK>.out.md`, at most 40 lines: what you did, files changed, commands run plus their results, open problems.
 - Your final reply to the supervisor is at most 8 lines: a status (`done` / `blocked` / `failed`), a one-line reason, and the path to your .out.md. Do not paste code or logs into the reply.
 - If the watchdog blocks a tool call, stop and report `blocked: watchdog` with its message.
-- Respect "Things agents must NEVER do" in `~/.workflow/profile.md`. Never push to the base branch, never deploy, and never read `.env` files unless you are the deployer.
+- Respect any "never do" rules in the engineer's profile (its path is in your handoff; read it, never edit it). Never push to the base branch, never deploy, and never read `.env` files unless you are the deployer.

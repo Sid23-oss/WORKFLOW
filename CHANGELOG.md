@@ -22,6 +22,9 @@ All notable changes to WORKFLOW. Versions follow `MAJOR.MINOR.PATCH`. Each versi
 - **`wf promote agent|skill <name>`** and a Promote button: copies a project role or skill into WORKFLOW on a `release/` branch in a dev worktree (never main, never pushed).
 
 ### Changed
+- **Your profile is your own file, read-only** (`wf profile set <path>`, optional `--project` override, `wf profile show`).
+  - WORKFLOW never edits, copies or commits it; the hooks block agents from editing it.
+  - `wf start` and each Claude session in a project show which profile is used; no template to fill in any more.
 - **Moving the WORKFLOW folder**: `wf setup` now repairs a moved folder. It re-points a broken `~/.local/bin/wf` link and moves the `sid-workflow` marketplace to the new place (only when the old folder no longer exists).
 - Free-LLM keys are read only from `~/.workflow/.env`, no longer from the WORKFLOW folder (Claude Code copies that folder, untracked files included, into its plugin cache). `wf setup` warns if an old `.env` is still there.
 - The supervisor pastes `wf agents` into the architect's handoff.

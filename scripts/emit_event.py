@@ -146,6 +146,10 @@ def handle(data):
             e.update({"kind": "delegate", "from": src, "to": "free-llm", "text": f"{tool.split('__')[-1]}: "
                       + short(tin.get("task") or tin.get("focus") or "", 120)})
         append_event(e)
+        up = __import__("user_profile")
+        if tool in up.EDIT_TOOLS and up.is_protected(tin.get("file_path") or tin.get("notebook_path")):
+            append_event({"kind": "alert", "agent": "watchdog", "text": f"blocked {src} from editing the profile"})
+            return "The engineer's profile is read-only: WORKFLOW never changes it. Put the information in the handoff or plan instead."
         blocked, msg = __import__("watchdog").check(src, data)
         if blocked:
             block_msg = msg
@@ -173,6 +177,9 @@ def handle(data):
         import migrate
         changes = migrate.upgrade(common_project(), quiet=True)
         migrate.register(common_project())
+        global SESSION_CONTEXT
+        SESSION_CONTEXT = ("WORKFLOW project. " + __import__("user_profile").status_line()
+                           + ". Read the profile file when planning or delegating; never edit it.")
         if changes:
             append_event({"kind": "note", "agent": "supervisor",
                           "text": f"project upgraded to WORKFLOW {migrate.engine_version()}: " + "; ".join(changes)})
@@ -209,6 +216,9 @@ def handle(data):
     return block_msg
 
 
+SESSION_CONTEXT = None
+
+
 def main():
     try:
         data = json.load(sys.stdin)
@@ -228,6 +238,8 @@ def main():
     if msg:
         print(msg, file=sys.stderr)
         return 2
+    if SESSION_CONTEXT:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": SESSION_CONTEXT}}))
     return 0
 
 
