@@ -305,7 +305,9 @@ def cmd_start(args):
       command = {cmd("shell")}
 [plugins]
 """)
-    spawn(["terminator", "-g", str(conf), "-l", "workflow"])
+    # -u (no DBus): if a Terminator window is already open, a plain `terminator` call is handed to that
+    # running copy, which ignores our -g config and -l layout and opens an empty terminal instead
+    spawn(["terminator", "-u", "-g", str(conf), "-l", "workflow"], log=data / "state" / "terminator.log")
     say("Terminator opened: main Claude | agents / stream / status + help")
 
 

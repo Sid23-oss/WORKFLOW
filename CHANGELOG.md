@@ -22,6 +22,7 @@ All notable changes to WORKFLOW. Versions follow `MAJOR.MINOR.PATCH`. Each versi
 - **`wf promote agent|skill <name>`** and a Promote button: copies a project role or skill into WORKFLOW on a `release/` branch in a dev worktree (never main, never pushed).
 
 ### Changed
+- `wf start` opens its split window even when another Terminator window is already open (it starts Terminator with `-u`; before, the running copy ignored the layout and showed an empty terminal).
 - Your home folder is no longer mistaken for a project because it has `~/.workflow/` (before, hooks logged sessions under `~` into `~/.workflow/state/`). `wf init ~` is refused.
 - **Your profile is your own file, read-only** (`wf profile set <path>`, optional `--project` override, `wf profile show`).
   - WORKFLOW never edits, copies or commits it; the hooks block agents from editing it.
