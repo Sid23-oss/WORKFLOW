@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Check that the intake files are filled in. Prints only the problems (cheap to read).
-Exit code 0 = all OK, 1 = something missing."""
+Exit code 0 = all OK, 1 = something missing.
+
+  check_intake.py             problems only
+  check_intake.py --summary   what the run will use: folders, profile, goal, resources (to confirm with the user)
+"""
 import re
 import sys
 
-from common import INTAKE, is_project
+from common import INTAKE, PROJECT, is_project
 import user_profile
 
 COMMENT = re.compile(r"<!--.*?-->", re.S)
@@ -75,20 +79,58 @@ def resources_extra(sec):
     return probs
 
 
-def main():
+def first_line(path):
+    for line in COMMENT.sub("", path.read_text(errors="replace")).splitlines():
+        s = line.strip().lstrip("#").strip()
+        if s:
+            return s[:90]
+    return ""
+
+
+def summary(probs):
+    def disp(p):
+        return user_profile._display(p)
+    print(f"PROJECT    {PROJECT.name}   ({disp(PROJECT)})")
+    print(f"INTAKE     {disp(INTAKE)}")
+    print("  " + user_profile.status_line())
+    prof, _ = user_profile.resolve()
+    if prof and prof.exists():
+        print(f"           starts with: \"{first_line(prof)}\"")
+    g = INTAKE / "goal.md"
+    if g.exists():
+        sec = sections(g.read_text())
+        title = PLACEHOLDER.sub("", sec.get("_title", "")).split(":", 1)[-1].strip() or "(no title yet)"
+        tasks = len(re.findall(r"^###\s+\S", COMMENT.sub("", g.read_text()), re.M))
+        crit = len([l for l in meaningful(sec.get("Acceptance criteria", []))])
+        print(f"GOAL       {disp(g)}: \"{title}\" · {tasks} task(s) · {crit} acceptance criteria")
+    r = INTAKE / "resources.md"
+    if r.exists():
+        t = COMMENT.sub("", r.read_text())
+        paths = re.findall(r"local_path:[ \t]*(\S+)", t)
+        priv = re.search(r"privacy:[ \t]*(\w+)", t)
+        print(f"RESOURCES  {disp(r)}: repo(s) {', '.join(paths) or '(none)'} · privacy {priv.group(1) if priv else '(not set)'}")
+    print("STATUS     " + ("ready: confirm these with the user before planning" if not probs else "INCOMPLETE:"))
+    for p in probs:
+        print("  -", p)
+
+
+def main(argv=()):
     if not is_project():
         print("not inside a workflow project: run `wf init` in your project folder first")
         return 1
     probs = []
     prof, src = user_profile.resolve()
     if not prof:
-        probs.append("profile: none set. Ask the user for the path of their own profile file, then run: wf profile set <path>")
+        probs.append("profile: none found. Put the profile file in .workflow/intake/, or run: wf profile set <path> [--project]")
     elif src != "old ~/.workflow/profile.md" and user_profile.problem(prof):
         probs.append(f"profile: {user_profile.problem(prof)}")
     probs += check("goal.md", ["_title", "End outcome", "Acceptance criteria", "Major tasks",
                                "Testing", "Production / deploy", "Token budget"])
     probs += check("resources.md", ["Repositories", "Privacy", "How to build / run / test"],
                    resources_extra)
+    if "--summary" in argv:
+        summary(probs)
+        return 1 if probs else 0
     if probs:
         print("INTAKE INCOMPLETE:")
         for p in probs:
@@ -99,4 +141,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

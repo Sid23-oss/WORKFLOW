@@ -7,16 +7,26 @@ it is at that moment, so your changes apply to the next run.
 
 Which profile a project uses:
   1. the project's own override, if set   (.workflow/project.json → "profile")
-  2. otherwise your profile for all projects   (~/.workflow/config.json → "profile")
-  3. otherwise an old ~/.workflow/profile.md, if you filled it in (v0.2)
+  2. otherwise a profile file you put in the project's intake folder
+     (.workflow/intake/<any name>.md or .txt that is not goal/resources/human_feedback/polish_requests;
+      names with profile/resume/cv win if there are several)
+  3. otherwise your profile for all projects   (~/.workflow/config.json → "profile")
+  4. otherwise an old ~/.workflow/profile.md, if you filled it in (v0.2)
+
+A run confirms the profile with you before planning, then records its fingerprint. At every stage
+`check` compares the file with that fingerprint, so an edit or a new path is never missed.
 
   profile.py set <path>              your profile for every project
   profile.py set <path> --project    this project only (overrides the one above)
   profile.py unset [--project]       forget the path (your file is not touched)
   profile.py show                    which profile this project uses, and when it last changed
   profile.py path                    print only the path (exit 1 if none)
+  profile.py lock                    record path + fingerprint for this run (after the user confirmed it)
+  profile.py check                   exit 0 unchanged · 3 CHANGED since lock · 4 not confirmed yet
 """
+import hashlib
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -28,6 +38,19 @@ LEGACY = common.WF_HOME / "profile.md"
 TEMPLATE = common.ENGINE / "templates" / "profile.md"
 SUFFIXES = {".md", ".markdown", ".txt"}
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+INTAKE_FILES = {"goal.md", "resources.md", "human_feedback.md", "polish_requests.md", "readme.md"}
+LIKELY = re.compile(r"profile|resume|cv", re.I)
+
+
+def intake_candidates(proj=None):
+    """Profile-like files the user put in the project's intake folder, most likely first."""
+    proj = proj or common.PROJECT
+    if not proj:
+        return []
+    d = Path(proj) / ".workflow" / "intake"
+    files = [f for f in d.glob("*") if f.is_file() and f.suffix.lower() in SUFFIXES
+             and f.name.lower() not in INTAKE_FILES and not f.name.startswith(".")]
+    return sorted(files, key=lambda f: (not LIKELY.search(f.name), f.name.lower()))
 
 
 def _project_file(proj):
@@ -48,6 +71,9 @@ def resolve(proj=None):
         p = common.read_json(_project_file(proj), {}).get("profile")
         if p:
             return Path(p).expanduser(), "project"
+        cands = intake_candidates(proj)
+        if cands:
+            return cands[0], "intake folder"
     p = common.read_json(CONFIG, {}).get("profile")
     if p:
         return Path(p).expanduser(), "all projects"
@@ -97,7 +123,49 @@ def status_line(proj=None):
     if pr:
         return f"profile: PROBLEM: {pr}. Fix it with: wf profile set <path>"
     changed = time.strftime("%Y-%m-%d %H:%M", time.localtime(path.stat().st_mtime))
-    return f"profile: {_display(path)}  ({src}; read-only; last changed {changed})"
+    line = f"profile: {_display(path)}  ({src}; read-only; last changed {changed})"
+    others = [f.name for f in intake_candidates(proj) if f != path]
+    if others and src == "intake folder":
+        line += f"  [other files in intake: {', '.join(others)}; pick one with wf profile set <path> --project]"
+    return line
+
+
+def fingerprint(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16]
+
+
+def cmd_lock():
+    path, src = resolve()
+    if not path or not path.exists():
+        print("no profile to confirm: wf profile set <path>")
+        return 1
+    st = common.load_state()
+    st["profile"] = {"path": str(path), "source": src, "sha": fingerprint(path), "at": common.now()}
+    common.write_json(common.STATE, st)
+    common.append_event({"kind": "note", "agent": "human", "text": f"profile confirmed: {_display(path)}"})
+    print(f"profile confirmed for this run: {_display(path)} (fingerprint {st['profile']['sha']})")
+    return 0
+
+
+def cmd_check():
+    rec = common.load_state().get("profile")
+    if not rec:
+        print("NOT CONFIRMED: show the user the inputs (wf check-intake --summary), ask, then run wf profile lock")
+        return 4
+    path, _ = resolve()
+    old = Path(rec["path"])
+    if not path or not path.exists():
+        print(f"CHANGED: the confirmed profile {_display(old)} is gone or no longer set")
+        return 3
+    if path.resolve() != old.resolve():
+        print(f"CHANGED: the profile is now {_display(path)} (was {_display(old)} when confirmed)")
+        return 3
+    if fingerprint(path) != rec["sha"]:
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(path.stat().st_mtime))
+        print(f"CHANGED: {_display(path)} was edited at {when}, after it was confirmed for this run")
+        return 3
+    print(f"unchanged: {_display(path)}")
+    return 0
 
 
 def cmd_set(path_arg, project):
@@ -157,6 +225,10 @@ def main(argv):
             return 1
         print(path)
         return 0
+    if args[0] == "lock":
+        return cmd_lock()
+    if args[0] == "check":
+        return cmd_check()
     if args[0] == "show":
         print(status_line())
         path, src = resolve()

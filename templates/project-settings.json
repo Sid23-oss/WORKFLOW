@@ -21,7 +21,9 @@
       "Bash(wf drafts sources:*)",
       "Bash(wf upgrade --check:*)",
       "Bash(wf profile show:*)",
-      "Bash(wf profile path:*)"
+      "Bash(wf profile path:*)",
+      "Bash(wf profile check:*)",
+      "Bash(wf profile lock:*)"
     ],
     "deny": [
       "Read(~/.workflow/.env)",

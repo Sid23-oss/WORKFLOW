@@ -37,17 +37,23 @@ Because the marketplace is this local folder, Claude runs the plugin straight fr
 
 ## Your profile (once)
 
-Keep your profile as your own Markdown or text file, wherever you like (it can be in its own git repo).
-Tell WORKFLOW where it is, once:
+Your profile is your own Markdown or text file (a resume, notes, anything). WORKFLOW finds it in this order:
+1. a profile set for this project: `wf profile set <path> --project`;
+2. a profile file you put in the project's **intake folder** (`.workflow/intake/my-resume.md`: any .md/.txt that isn't goal, resources, human_feedback or polish_requests; names with profile/resume/cv win). Note: the intake folder is committed with the project, so keep the file elsewhere and use 1. if it shouldn't be in that repo;
+3. your profile for every project: `wf profile set <path>`.
+
 
 ```bash
 wf profile set ~/path/to/my-profile.md             # used by every project
 wf profile set ~/path/to/robotics.md --project     # optional: this project only (run inside it)
 wf profile show                                    # which one this project uses
+wf check-intake --summary                          # everything the run will use
 ```
 
 - WORKFLOW **only reads** it. It never edits, copies or commits it, and the hooks block Claude and every agent from editing it.
-- `wf start` and every Claude session in a project show which profile is in use. Each run reads the file as it is then, so your edits apply to the next run.
+- `wf start` prints what the run will use: project folder, intake folder, profile path, goal and resources.
+- `/workflow:run-goal` shows you the same list and **asks you to confirm it before planning**. Then it records the profile's fingerprint.
+- **If the profile changes during a run** (you edit it, or set another one), the next stage stops and asks: re-plan with the new profile, or keep the current plan.
 - Write it however you like: role, domains, stack, style, things agents must never do. `templates/profile.md` is only an example of what's useful.
 - It must be outside the WORKFLOW folder (Claude Code copies that folder into its plugin cache).
 

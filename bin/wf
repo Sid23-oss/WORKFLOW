@@ -208,8 +208,9 @@ def cmd_start(args):
     common.WF_HOME.mkdir(parents=True, exist_ok=True)
     import migrate
     migrate.upgrade(proj)  # prints what changed, if anything
-    import user_profile
-    say(user_profile.status_line(proj))
+    subprocess.run([sys.executable, str(ENGINE / "scripts" / "check_intake.py"), "--summary"],
+                   env=dict(os.environ, WF_PROJECT=str(proj)))
+    say("Next: in Claude type /workflow:run-goal. It shows these files and asks you to confirm before planning.")
     reg = registry()
     entry = reg["projects"].get(str(proj))
     if not entry:
