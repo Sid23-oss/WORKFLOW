@@ -5,12 +5,12 @@
 
 GET /               the page
 GET /api/snapshot   state.json + tokens + the last events + the byte offset to stream from
+GET /api/graph      nodes and edges for the Graph tab (read-only)
 GET /api/stream     Server-Sent Events: new lines of state/events.jsonl as they are written
 GET /api/file?path= read a file under state/ or intake/ (handoffs, plan, reports)
 """
 import json
 import os
-import re
 import secrets
 import sys
 import time
@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, urlparse
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "scripts"))
 import common  # noqa: E402  (finds the project from $WF_PROJECT / the current folder)
+from agent_meta import claude_dirs, meta_files, project_slug, short_role  # noqa: E402,F401
 
 if not common.is_project():
     sys.exit("not a workflow project: run `wf init` in the project folder, then `wf start`")
@@ -32,6 +33,7 @@ TOKEN = secrets.token_hex(16)  # new each start; only pages served by this serve
 PORT = 8765
 sys.path.insert(0, str(HERE))
 import agents_api  # noqa: E402
+import graph_data  # noqa: E402
 
 ALLOWED_DIRS = [common.STATE_DIR.resolve(), common.INTAKE.resolve()]
 
@@ -64,43 +66,13 @@ RUNNING_SECS = 600  # no "finished" in meta and transcript touched this recently
 MAX_META = 2000
 
 
-def claude_dirs():
-    """Claude Code config folders: $CLAUDE_CONFIG_DIR plus every ~/.claude* (several accounts)."""
-    if os.environ.get("WF_CLAUDE_DIRS"):  # tests
-        return [Path(d) for d in os.environ["WF_CLAUDE_DIRS"].split(os.pathsep) if d]
-    dirs = [Path(os.environ["CLAUDE_CONFIG_DIR"])] if os.environ.get("CLAUDE_CONFIG_DIR") else []
-    home = Path.home()
-    dirs += sorted(d for d in home.glob(".claude*") if d.is_dir())
-    seen, out = set(), []
-    for d in dirs:
-        r = d.resolve()
-        if r not in seen:
-            seen.add(r)
-            out.append(d)
-    return out
-
-
-def project_slug(path):
-    return re.sub(r"[^A-Za-z0-9]", "-", str(path))
-
-
-def short_role(name):
-    return name.split(":", 1)[1] if isinstance(name, str) and name.startswith("workflow:") else (name or "agent")
-
-
 def claude_agents(events, root=None, now=None):
     """Every agent Claude Code started in this project, from <config>/projects/<slug>/<session>/subagents/
     agent-<id>.meta.json. Reads only the .meta.json files and file times, never transcripts. Claude Code's
     internal side agents have no .meta.json, so they never appear."""
     now = now or time.time()
-    slug = project_slug(root or ROOT)
     delegates = {e["id"]: e for e in events if e.get("kind") == "delegate" and e.get("id")}
-    metas = []
-    for d in claude_dirs():
-        base = d / "projects" / slug
-        if base.is_dir():
-            metas += base.glob("*/subagents/**/agent-*.meta.json")
-    metas = sorted(metas, key=lambda f: f.stat().st_mtime)[-MAX_META:]
+    metas = sorted(meta_files(root or ROOT), key=lambda f: f.stat().st_mtime)[-MAX_META:]
     agents = {}
     for f in metas:
         try:
@@ -118,13 +90,19 @@ def claude_agents(events, root=None, now=None):
                        "depth": m.get("spawnDepth") or (2 if m.get("parentAgentId") else 1),
                        "session": f.parts[len(f.parts) - 1 - f.parts[::-1].index("subagents") - 1],
                        "tool_use_id": m.get("toolUseId"), "task": d.get("text") or m.get("description", ""),
-                       "start": d.get("ts") or min(mt, tt), "end": max(mt, tt) if status != "running" else None,
+                       "start": d.get("ts") or min(mt, tt), "last_write": tt, "end": max(mt, tt) if status != "running" else None,
                        "status": status, "model": m.get("model", ""),
                        "timed": bool(d)}  # False: no start event, so start is only the last file write
     for a in agents.values():
         p = agents.get(a["parent_id"])
         a["parent"] = p["role"] if p else "supervisor"
     return sorted(agents.values(), key=lambda a: a["start"])
+
+
+def prune_live(live, agents):
+    """agents_live.json without the entries whose agent is known to be no longer running."""
+    ended = {a["tool_use_id"] for a in agents if a["status"] != "running" and a["tool_use_id"]}
+    return dict(live, live={k: v for k, v in live.get("live", {}).items() if k not in ended})
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -175,6 +153,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(404, str(e), "text/plain")
         if url.path == "/api/snapshot":
             return self.snapshot()
+        if url.path == "/api/graph":
+            return self.graph()
+        if url.path == "/graph.js":
+            return self._send(200, (HERE / "graph.js").read_bytes(), "text/javascript")
         if url.path == "/api/stream":
             q = parse_qs(url.query)
             return self.stream(int(q.get("from", ["0"])[0]))
@@ -229,14 +211,27 @@ class Handler(BaseHTTPRequestHandler):
                     events.append(json.loads(line))
                 except json.JSONDecodeError:
                     pass
-        live = read_json(STATE / "agents_live.json", {})
-        body = {"children": nesting(events, live), "agents_all": claude_agents(events), "project": {"name": ROOT.name, "path": str(ROOT)},
+        agents = claude_agents(events)
+        live = prune_live(read_json(STATE / "agents_live.json", {}), agents)
+        body = {"children": nesting(events, live), "agents_all": agents, "project": {"name": ROOT.name, "path": str(ROOT)},
                 "state": read_json(STATE / "state.json", {}),
                 "tokens": read_json(STATE / "tokens.json", {}),
                 "live": live,
                 "paused": read_json(STATE / "PAUSED", None) if (STATE / "PAUSED").exists() else None,
                 "budget": budget(), "events": events, "offset": offset, "usage": usage_info()}
         self._send(200, json.dumps(body, default=str))
+
+    def graph(self):
+        events = []
+        if EVENTS.exists():
+            for line in EVENTS.read_text(errors="replace").splitlines():
+                try:
+                    events.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass
+        agents = claude_agents(events)
+        live = prune_live(read_json(STATE / "agents_live.json", {}), agents)
+        self._send(200, json.dumps(graph_data.build(events, agents, live, (STATE / "PAUSED").exists()), default=str))
 
     def stream(self, offset):
         self.send_response(200)

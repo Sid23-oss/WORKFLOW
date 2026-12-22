@@ -143,6 +143,16 @@ def report(live, key, agent, text, info):
                   "text": text or "(finished)", "seconds": round(now() - info["start"], 1) if info else None})
 
 
+def expire_ended(live):
+    """Drop (and report) live entries whose agent's meta says finished: their stop event never reached us."""
+    if not live.get("live"):
+        return
+    ended = __import__("agent_meta").ended_ids(common_project())
+    gone = [(k, live["live"].pop(k)) for k, v in list(live["live"].items()) if k in ended or v.get("agent_id") in ended]
+    for key, v in gone:
+        report(live, key, v.get("agent", key), "(finished; stop event not seen)", v)
+
+
 def handle(data):
     ev = data.get("hook_event_name", "")
     live = read_json(LIVE, {"live": {}, "names": {}})
@@ -174,7 +184,7 @@ def handle(data):
         append_event({"kind": "delegate", "from": src, "to": target, "agent": src, "id": key, "parent": src, **nested,
                       "text": short(tin.get("description", ""), 120),
                       "prompt": short(tin.get("prompt", ""), 600)})
-        blocked, msg = __import__("watchdog").check(src, data)
+        blocked, msg = __import__("watchdog").check(src, data, live)
         if blocked:
             live["live"].pop(key, None)
             block_msg = msg
@@ -196,6 +206,7 @@ def handle(data):
                     content = " ".join(c.get("text", "") for c in content if isinstance(c, dict))
                 resp = content
             report(live, key, target, short(resp, 600), live["live"].pop(key, None) if key else None)
+        expire_ended(live)
         refresh_tokens = True
 
     elif ev == "PreToolUse" and tool == "SendMessage":
@@ -217,7 +228,7 @@ def handle(data):
         if tool in up.EDIT_TOOLS and up.is_protected(tin.get("file_path") or tin.get("notebook_path")):
             append_event({"kind": "alert", "agent": "watchdog", "text": f"blocked {src} from editing the profile"})
             return "The engineer's profile is read-only: WORKFLOW never changes it. Put the information in the handoff or plan instead."
-        blocked, msg = __import__("watchdog").check(src, data)
+        blocked, msg = __import__("watchdog").check(src, data, live)
         if blocked:
             block_msg = msg
 
@@ -245,6 +256,9 @@ def handle(data):
             up = parent_of(data, live, aid)
             info = live["live"].pop(key, None)
             report(live, key, atype, last_text(tpath), info or ({**up, "start": now()} if up else None))
+        for k in [k for k, v in live["live"].items() if aid and v.get("agent_id") == aid]:
+            del live["live"][k]  # other entries of the same agent
+        expire_ended(live)
         refresh_tokens = True
 
     elif ev == "SessionStart":

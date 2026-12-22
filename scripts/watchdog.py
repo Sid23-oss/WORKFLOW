@@ -4,8 +4,11 @@ emit_event.py; it can block a tool call, which pauses the whole run.
 
 Rules (tune in state/watchdog.json):
   budget   Claude budget tokens since run start > token budget (goal.md / state.json)
-  loop     same agent + tool + input repeated >= loop_repeats times in the last loop_window calls
-  timeout  a subagent has been running longer than subagent_timeout_min
+  loop     one agent instance (agent_id, or the main session) repeats the same tool + input
+           >= loop_repeats times in its last loop_window calls. Per-role overrides:
+           {"roles": {"researcher": {"loop_repeats": 3, "loop_window": 10}}}
+  timeout  a subagent has been running longer than subagent_timeout_min (agents whose
+           meta says finished are dropped from the live list instead)
 
 CLI (the user runs these, e.g. with `! wf watchdog resume`):
   watchdog.py status
@@ -21,6 +24,7 @@ from common import PAUSE, STATE_DIR, TOKENS, append_event, goal_budget, load_sta
 CFG = STATE_DIR / "watchdog.json"
 MEM = STATE_DIR / "watchdog_mem.json"
 DEFAULTS = {"loop_repeats": 6, "loop_window": 25, "subagent_timeout_min": 45, "enabled": True}
+MAX_INSTANCES = 100  # loop memory: agent instances kept, least recently active dropped first
 ALWAYS_ALLOWED = ("watchdog.py", "state.py show", "token_report.py", "wf watchdog", "wf state show", "wf tokens", "wf usage")
 
 
@@ -41,8 +45,8 @@ def _msg(reason):
             "`! wf watchdog resume` (add `--budget N` to raise the token budget).")
 
 
-def check(agent: str, data: dict):
-    """Return (blocked: bool, message)."""
+def check(agent: str, data: dict, live: dict = None):
+    """Return (blocked: bool, message). `live` is the hook's agents_live dict, which it saves itself."""
     c = cfg()
     if not c["enabled"] or not load_state():
         return False, ""
@@ -75,24 +79,37 @@ def check(agent: str, data: dict):
         return True, _msg(r)
 
     # loop
-    # agent_id keeps sibling and child agents of one role apart: a loop is ONE agent repeating itself
-    sig = hashlib.sha1(f"{data.get('agent_id', '')}|{agent}|{tool}|{json.dumps(tin, sort_keys=True)[:2000]}".encode()).hexdigest()[:12]
-    mem = read_json(MEM, {"recent": []})
-    recent = (mem.get("recent", []) + [sig])[-c["loop_window"]:]
-    write_json(MEM, {"recent": recent})
-    if recent.count(sig) >= c["loop_repeats"]:
-        r = f"loop detected: {agent} repeated the same {tool} call {recent.count(sig)}x"
+    # counted per agent instance: parallel agents of one role making the same call are not a loop
+    aid = data.get("agent_id") or "main"
+    rule = {**c, **c.get("roles", {}).get(agent, {})}
+    sig = hashlib.sha1(f"{tool}|{json.dumps(tin, sort_keys=True)[:2000]}".encode()).hexdigest()[:12]
+    by_agent = read_json(MEM, {}).get("by_agent", {})
+    recent = (by_agent.pop(aid, []) + [sig])[-rule["loop_window"]:]
+    by_agent[aid] = recent  # re-inserted last: the first keys are the oldest
+    write_json(MEM, {"by_agent": dict(list(by_agent.items())[-MAX_INSTANCES:])})
+    if recent.count(sig) >= rule["loop_repeats"]:
+        r = f"loop detected: {agent} ({aid[:8]}) repeated the same {tool} call {recent.count(sig)}x"
         pause(r)
         return True, _msg(r)
 
     # timeout
-    live = read_json(STATE_DIR / "agents_live.json", {}).get("live", {})
+    own = live is None
+    if own:
+        live = read_json(STATE_DIR / "agents_live.json", {})
     limit = c["subagent_timeout_min"] * 60
-    for key, a in live.items():
-        if now() - a.get("start", now()) > limit:
-            r = f"{a.get('agent', key)} has run over {c['subagent_timeout_min']} min"
-            pause(r)
-            return True, _msg(r)
+
+    def over():
+        return [(k, a) for k, a in live.get("live", {}).items() if now() - a.get("start", now()) > limit]
+
+    if over():
+        before = len(live["live"])
+        __import__("emit_event").expire_ended(live)  # finished agents must not count as running
+        if own and len(live["live"]) != before:
+            write_json(STATE_DIR / "agents_live.json", live)
+    for key, a in over():
+        r = f"{a.get('agent', key)} has run over {c['subagent_timeout_min']} min"
+        pause(r)
+        return True, _msg(r)
     return False, ""
 
 
@@ -109,7 +126,7 @@ def main(argv):
             st["token_budget"] = n
             write_json(STATE_DIR / "state.json", st)
         PAUSE.unlink(missing_ok=True)
-        write_json(MEM, {"recent": []})
+        write_json(MEM, {"by_agent": {}})
         live = read_json(STATE_DIR / "agents_live.json", {})
         for a in live.get("live", {}).values():
             a["start"] = now()  # restart the timeout clock

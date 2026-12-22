@@ -5,6 +5,8 @@ All notable changes to WORKFLOW. Versions follow `MAJOR.MINOR.PATCH`. Each versi
 ## [0.3.0] — in progress (branch `release/v0.3.0`, not merged yet)
 
 ### Added
+- **Graph tab** (next to Map and Agents, read-only): one tree of human → supervisor → every agent run → its children, peer sessions as their own nodes, dashed lines for messages, a "parent unknown" node for runs without a known parent, click for details, zoom / pan / fit, live update. New `GET /api/graph`.
+- **Board view of the agent map** (new default; replaces the Tree view): a "Now" strip with every running agent as a card (role, task, live elapsed timer, last tool call, model, running children), then collapsible lanes per goal / stage (current goal, research, plugin work W*, earlier goals, other) with per-lane counts and progress, children nested under parents, search and role/status filters with counts. Light plain-CSS/JS animation: pulsing running cards, a flow along parent ↔ child when an agent starts or finishes, flashes on status changes, new stream rows slide in; all off under `prefers-reduced-motion`. Loop arrows now join the actual agents of each auto-test / review round (only inside the auto test / fix / polish stages for auto-test steps).
 - **Every agent on the map**: the map's new Tree view (default) draws supervisor → agents → their children from Claude Code's own `subagents/agent-<id>.meta.json` records (all sessions of the project, every `~/.claude*` and `$CLAUDE_CONFIG_DIR`; transcripts are never read), live and finished, so agents started before the hooks or by an older plugin show too. Same-role siblings fold into one "role ×n" node you can expand (from 25 agents). Pipeline loops are drawn as numbered arcs (developer → tester → debugger → tester, reviewer → debugger/developer) with the auto-test round and gate loops in a side box. A Table view lists every agent with parent, role, task, status and duration.
 - **Child agents on the map**: a child shows under its parent with a "child of <role>" tag (live and finished), events record the parent, the hub counts children, and roles must start children as WORKFLOW roles. Claude Code's internal side agents no longer appear as stray `general-purpose` reports.
 - **Child agents**: every role except the deployer may start up to 3 child agents per task (one level deep, set per handoff with `children:`). Child reports go to their parent on the agent map, and the loop check counts each agent separately. New projects get a default token budget of 3,000,000.
@@ -23,6 +25,10 @@ All notable changes to WORKFLOW. Versions follow `MAJOR.MINOR.PATCH`. Each versi
 - **Agent skills**: agents can preload skills (`skills:`). The dashboard shows each agent's `.md` plus its skills; the editor has a Skills field; there is a Project skills section.
 - **Architect drafts new roles and skills** when no role fits (`.workflow/state/drafts/`), using only local examples and approved reference sources. `wf drafts list|validate|show|approve|reject|examples|sources`. Drafts are approved or rejected per item at Gate 1.
 - **`wf promote agent|skill <name>`** and a Promote button: copies a project role or skill into WORKFLOW on a `release/` branch in a dev worktree (never main, never pushed).
+
+### Fixed
+- Stale "live" agents: entries are cleared on SubagentStop by agent id, expired when Claude Code's meta says the agent finished (hook, watchdog and dashboard), so a finished agent no longer triggers a false "over 45 min" watchdog pause.
+- The watchdog loop check counts identical calls per agent instance, not per role, so parallel agents of one role making the same call no longer pause the run. Optional per-role `roles` overrides in `state/watchdog.json`.
 
 ### Changed
 - `wf start` opens its split window even when another Terminator window is already open (it starts Terminator with `-u`; before, the running copy ignored the layout and showed an empty terminal).

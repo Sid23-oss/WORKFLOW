@@ -104,30 +104,110 @@
   .msg { font-size: 13px; }
   .msg.err { color: var(--block); } .msg.good { color: var(--done); }
   .steer textarea { width: 100%; min-height: 54px; }
-  .views { position: absolute; left: 14px; top: 10px; z-index: 2; display: flex; gap: 4px; }
+  .views { position: absolute; left: 14px; right: 14px; top: 8px; z-index: 3; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
   .views button { font: inherit; font-size: 12px; padding: 3px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer; }
   .views button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
   .views .cnt { font-size: 12px; color: var(--muted); align-self: center; margin-left: 6px; }
-  #treeWrap, #tableWrap { position: absolute; inset: 0; overflow: auto; padding-top: 40px; }
-  #tree { width: auto; height: auto; }
-  .tn rect { fill: var(--panel); stroke-width: 2.5; rx: 8; }
-  .tn { cursor: pointer; }
-  .tn text { fill: var(--ink); font-size: 12px; pointer-events: none; }
-  .tn text.sub { fill: var(--muted); font-size: 11px; }
-  .tn.sel rect { stroke-width: 5; }
-  .tn.running rect { animation: pulse 1.4s ease-in-out infinite; }
-  .tedge { fill: none; stroke: var(--line); stroke-width: 2; }
-  .tloop { fill: none; stroke: var(--wait); stroke-width: 2; stroke-dasharray: 6 4; }
-  .tloop-t { fill: var(--wait); font-size: 11px; }
-  .loops { position: absolute; right: 14px; top: 44px; z-index: 2; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 12px; max-width: 330px; }
-  .loops b { display: block; margin-bottom: 4px; }
-  .loops div { color: var(--muted); }
+  .views input, .views select { font: 12px system-ui, sans-serif; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+  .views input { width: 170px; }
+  .views .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+  .views button.st b { font-variant-numeric: tabular-nums; margin-left: 3px; }
+  .views button.st.running b { color: var(--run); } .views button.st.done b { color: var(--done); } .views button.st.stopped b { color: var(--idle); }
+  .views button.st[aria-pressed="true"] b { color: #fff; }
+  #boardWrap, #tableWrap { position: absolute; inset: 0; overflow: auto; padding-top: 44px; }
+  #boardWrap { padding: 46px 14px 40px; }
+  #board { position: relative; z-index: 1; }
+  #ov { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; overflow: visible; }
+  /* Now strip: running agents as cards */
+  .nowhead { display: flex; gap: 10px; align-items: baseline; margin: 4px 0 8px; }
+  .nowhead b { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
+  .nowhead span { color: var(--muted); font-size: 12px; }
+  .nowcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .ag.card { gap: 4px; padding: 10px 12px; cursor: pointer; border-width: 1.5px; transition: border-color .4s, box-shadow .4s, opacity .4s, transform .25s; }
+  .ag.card:hover { transform: translateY(-1px); }
+  .ag.card.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .ag.card.running { border-color: var(--run); animation: glow 1.8s ease-in-out infinite; }
+  .ag.card.waiting { border-color: var(--wait); }
+  .ag.card .top { display: flex; gap: 8px; align-items: center; }
+  .ag.card .top b { font-size: 14px; }
+  .ag.card .el { margin-left: auto; white-space: nowrap; font: 12px var(--mono); color: var(--run); font-variant-numeric: tabular-nums; }
+  .ag.card .task { font-size: 13px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .ag.card .meta { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ag.card .tool { font-family: var(--mono); color: var(--ink); opacity: .8; transition: background .6s; border-radius: 4px; }
+  .ag.card .tool.tick { background: color-mix(in srgb, var(--run) 22%, transparent); }
+  .ag.card .kid { font-size: 12px; border-left: 2px solid var(--run); padding-left: 8px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .badge { display: inline-grid; place-items: center; min-width: 30px; height: 20px; padding: 0 5px; border-radius: 5px; font: 600 10.5px system-ui, sans-serif;
+    color: #fff; background: var(--c); letter-spacing: .03em; }
+  .badge.sm { min-width: 26px; height: 17px; font-size: 9.5px; }
+  @keyframes glow { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--run) 0%, transparent); }
+    50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--run) 28%, transparent); } }
+  /* lanes: one per goal / stage, collapsible */
+  .lane { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; }
+  .lanehead { all: unset; box-sizing: border-box; width: 100%; display: flex; gap: 10px; align-items: center; padding: 8px 12px; cursor: pointer; flex-wrap: wrap; }
+  .lanehead:focus-visible { outline: 2px solid var(--accent); border-radius: 10px; }
+  .lanehead .chev { display: inline-block; transition: transform .25s; color: var(--muted); }
+  .lane.open .lanehead .chev { transform: rotate(90deg); }
+  .lanehead .lc { color: var(--muted); font-size: 12px; }
+  .lanehead .pill.run { color: var(--run); border-color: var(--run); }
+  .prog { margin-left: auto; width: 120px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; display: flex; }
+  .prog i { display: block; height: 100%; transition: width .6s; }
+  .lanebox { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .3s ease; }
+  .lane.open .lanebox { grid-template-rows: 1fr; }
+  .lanebody { overflow: hidden; padding: 0 110px 0 10px; }
+  .lane.open .lanebody { padding-bottom: 8px; }
+  .it { display: grid; grid-template-columns: 10px 32px minmax(90px, 130px) minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 3px 8px 3px calc(8px + var(--d, 0) * 22px);
+    border-radius: 6px; font-size: 12.5px; cursor: pointer; transition: background .3s, opacity .3s; position: relative; }
+  .it:hover { background: var(--bg); }
+  .it.sel { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .it.ctx { opacity: .5; }
+  .it.kidrow::before { content: "↳"; position: absolute; left: calc(var(--d) * 22px - 10px); color: var(--muted); }
+  .it .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--idle); transition: background .4s; }
+  .it.done .dot { background: var(--done); } .it.running .dot { background: var(--run); animation: blink 1.2s ease-in-out infinite; }
+  .it.blocked .dot, .it.failed .dot { background: var(--block); }
+  .it .r { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .it .tk { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+  .it.running .tk { color: var(--ink); }
+  .it .du { font: 11.5px var(--mono); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .it.running .du { color: var(--run); }
+  @keyframes blink { 50% { opacity: .35; } }
+  .enter { animation: enter .55s cubic-bezier(.2, .8, .2, 1); }
+  @keyframes enter { from { opacity: 0; transform: translateY(-8px) scale(.98); } }
+  .changed { animation: changed 1.4s ease-out; }
+  @keyframes changed { 0% { background: color-mix(in srgb, var(--accent) 30%, transparent); } 100% { background: transparent; } }
+  .loopsbox { font-size: 12px; color: var(--muted); margin: 0 0 12px; }
+  .loopsbox summary { cursor: pointer; color: var(--ink); }
+  .loopsbox div { padding-left: 14px; }
+  .tloop { fill: none; stroke: var(--wait); stroke-width: 1.6; stroke-dasharray: 5 4; opacity: .85; }
+  .tloop-t { fill: var(--wait); font: 10.5px system-ui, sans-serif; }
+  .flow { fill: none; stroke-width: 2.2; stroke-dasharray: 7 6; animation: dash .5s linear infinite, fadeout 1.7s ease-in forwards; }
+  @keyframes dash { to { stroke-dashoffset: -13; } }
+  @keyframes fadeout { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+  #stream .row.new { animation: slidein .5s ease-out; }
+  @keyframes slidein { from { opacity: 0; transform: translateX(-14px); background: color-mix(in srgb, var(--accent) 18%, transparent); } }
   table.all { border-collapse: collapse; font-size: 12px; margin: 0 14px 14px; min-width: calc(100% - 28px); }
   table.all th, table.all td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
   table.all td.task { white-space: normal; max-width: 40ch; }
   table.all tr { cursor: pointer; }
   table.all tr:hover td { background: var(--bg); }
   .legend { background: var(--panel); padding: 2px 6px; border-radius: 6px; }
+  /* Graph tab */
+  #graphView { display: grid; grid-template-columns: minmax(0, 1fr) 380px; min-height: 0; }
+  #graphWrap { position: relative; min-height: 0; overflow: hidden; }
+  #graphSvg { cursor: grab; touch-action: none; user-select: none; }
+  #graphSvg.drag { cursor: grabbing; }
+  #graphSvg .gbox { fill: var(--panel); stroke: var(--c); stroke-width: 1.5; }
+  #graphSvg .gn { cursor: pointer; }
+  #graphSvg .gn.sel .gbox { stroke-width: 4; }
+  #graphSvg text { font-size: 12px; fill: var(--ink); }
+  #graphSvg text.sub { fill: var(--muted); font-size: 11px; }
+  #graphSvg .gdel { fill: none; stroke: var(--idle); stroke-width: 1.4; }
+  #graphSvg .gmsg { fill: none; stroke: var(--free); stroke-width: 1.4; stroke-dasharray: 6 5; cursor: pointer; }
+  .gtools { position: absolute; left: 14px; top: 8px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  #graphDetail { grid-row: auto; grid-column: auto; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    .ag.card.running { box-shadow: 0 0 0 3px color-mix(in srgb, var(--run) 30%, transparent); }
+  }
 </style>
 </head>
 <body>
@@ -136,6 +216,7 @@
   <nav class="tabs" role="tablist">
     <button role="tab" id="tabMap" aria-selected="true">Map</button>
     <button role="tab" id="tabAgents" aria-selected="false">Agents</button>
+    <button role="tab" id="tabGraph" aria-selected="false">Graph</button>
   </nav>
   <span class="goal" id="goal">No run yet: start one with /run-goal</span>
   <span class="pill" id="wd">watchdog: ok</span>
@@ -148,14 +229,17 @@
 <main>
   <div id="mapwrap">
     <div class="views" role="group" aria-label="Map view">
-      <button data-v="tree" aria-pressed="true">Tree (every agent)</button><button data-v="roles" aria-pressed="false">Roles</button><button data-v="table" aria-pressed="false">Table</button>
-      <button id="expandAll" title="Show every agent of a role separately, or fold same-role siblings into one node">expand all</button><span class="cnt" id="allCount"></span>
+      <button data-v="board" aria-pressed="true">Board</button><button data-v="roles" aria-pressed="false">Roles</button><button data-v="table" aria-pressed="false">Table</button>
+      <span class="sep"></span>
+      <input id="fq" type="search" placeholder="search role, task, id…" aria-label="Search agents">
+      <select id="frole" aria-label="Filter by role"><option value="">all roles</option></select>
+      <span id="stChips" role="group" aria-label="Filter by status"></span>
+      <button id="lanesAll" title="Open or close every lane">open all</button><span class="cnt" id="allCount"></span>
     </div>
-    <div id="treeWrap"><svg id="tree" aria-label="Every agent: supervisor, agents and their children"></svg></div>
-    <div class="loops" id="loops"></div>
+    <div id="boardWrap"><svg id="ov" aria-hidden="true"></svg><div id="board"></div></div>
     <div id="tableWrap" hidden></div>
     <svg id="map" hidden viewBox="0 0 1000 620" preserveAspectRatio="xMidYMid meet" aria-label="Agent communication map"></svg>
-    <div class="legend">
+    <div class="legend" id="legend" hidden>
       <span style="--c:var(--run)">running</span><span style="--c:var(--done)">done</span>
       <span style="--c:var(--wait)">waiting</span><span style="--c:var(--block)">blocked</span><span style="--c:var(--idle)">idle</span>
     </div>
@@ -185,6 +269,18 @@
   <div class="cards" id="cards"></div>
   <h3 style="margin:22px 0 8px">Project skills <span class="hint" style="font-weight:400">(preloaded into the agents that list them)</span></h3>
   <div class="cards" id="skillCards"></div>
+</section>
+
+<section id="graphView" hidden>
+  <div id="graphWrap">
+    <svg id="graphSvg" aria-label="Agent graph: who started whom, and messages"><g id="graphRoot"></g></svg>
+    <div class="gtools">
+      <button class="btn" id="gIn" aria-label="Zoom in">+</button><button class="btn" id="gOut" aria-label="Zoom out">−</button>
+      <button class="btn" id="gFit">Fit to screen</button>
+      <span>solid: delegation · dashed: messages · drag to pan, wheel to zoom</span><span id="gInfo"></span>
+    </div>
+  </div>
+  <aside id="graphDetail"><div class="empty">Click a node or a dashed line for details.</div></aside>
 </section>
 
 <script>
@@ -350,6 +446,7 @@ function handle(e, live) {
       if (live) animate(f.name, boss, ["done", "running"].includes(f.status) ? "--done" : "--block");
       redraw = true; break; }
     case "tool": {
+      noteTool(e); if (live) liveTool(e);
       const a = e.agent === "subagents" ? null : agent(keyOf(e.agent, e.parent));
       push(a, "tools", {ts, tool: e.tool, text: e.text}); if (a) a.last = ts; break; }
     case "free_llm": {
@@ -377,13 +474,13 @@ function handle(e, live) {
 
 function addRow(e, live) {
   S.rows.push(e); if (S.rows.length > 2000) S.rows.shift();
-  if (live) drawRow(e);
+  if (live) drawRow(e, true);
 }
-function drawRow(e) {
+function drawRow(e, fresh) {
   if (e.kind === "tool" && !$("showTools").checked) return;
   const rows = $("rows");
   const d = document.createElement("div");
-  d.className = "row";
+  d.className = fresh ? "row new" : "row";
   const child = e.parent && e.parent !== "supervisor";
   const who = e.from && e.to ? `${e.from} → ${e.to}` : (child ? `${e.parent} ↳ ${e.agent}` : e.agent || "");
   const color = {delegate: "--accent", report: "--done", gate: "--wait", watchdog: "--block", free_llm: "--free", message: "--human", error: "--block"}[e.kind];
@@ -393,7 +490,7 @@ function drawRow(e) {
   while (rows.children.length > 600) rows.firstChild.remove();
   if ($("follow").checked) $("stream").scrollTop = $("stream").scrollHeight;
 }
-function redrawRows() { $("rows").innerHTML = ""; S.rows.slice(-600).forEach(drawRow); }
+function redrawRows() { $("rows").innerHTML = ""; S.rows.slice(-600).forEach(e => drawRow(e)); }
 $("showTools").onchange = redrawRows;
 
 function header() {
@@ -475,130 +572,291 @@ function detail() {
   };
 }
 
-/* ---------- Every agent: tree + table, from Claude Code's own records (snapshot.agents_all) ---------- */
+/* ---------- Every agent: board (lanes) + table, from Claude Code's own records (snapshot.agents_all) ---------- */
 // pipeline loops: [from, to, name]; domain-* specialists count as developers
 const LOOPS = [["developer", "tester", "auto test"], ["tester", "debugger", "auto test"], ["debugger", "tester", "auto test"],
                ["reviewer", "debugger", "review fix"], ["reviewer", "developer", "review fix"]];
+const LOOP_ROLES = ["developer", "tester", "debugger", "reviewer"];
 const loopRole = r => r.startsWith("domain-") ? "developer" : r;
-const dur = s => s < 60 ? `${Math.round(s)}s` : s < 3600 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
+const dur = s => s < 60 ? `${Math.max(0, Math.round(s))}s` : s < 3600 ? `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, "0")}s` : `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
 const ageOf = a => (a.end || Date.now() / 1000) - a.start;
 // no start event for this agent (started before the hooks ran): show when it ended, not a made-up duration
 const took = a => a.timed === false && a.status !== "running" ? "ended " + time(a.end).slice(0, 5) : dur(ageOf(a));
 const SC = {running: "--run", done: "--done", stopped: "--idle", blocked: "--block", failed: "--block"};
-S.view = ["roles", "table"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "tree"; S.all = []; S.flip = new Set(); S.selId = null;
-// same-role siblings are drawn separately up to COLLAPSE_AT agents, else as one node "role ×n" (click to expand)
-const COLLAPSE_AT = 24;
-const isOpen = g => (S.all.length > COLLAPSE_AT) === S.flip.has(g);
-const setOpen = (g, open) => (isOpen(g) === open) || (S.flip.has(g) ? S.flip.delete(g) : S.flip.add(g));
-const groupKeys = () => [...new Set(S.all.map(a => (S.all.some(b => b.id === a.parent_id) ? a.parent_id : "supervisor") + "|" + a.role))];
+const hashView = location.hash.slice(1);
+S.view = ["roles", "table"].includes(hashView) ? hashView : "board"; S.all = []; S.selId = null;
+S.filter = {q: "", role: "", status: ""}; S.lastTool = {}; S.prev = null;
+try { S.laneOpen = JSON.parse(localStorage.getItem("wf-lanes") || "{}"); } catch { S.laneOpen = {}; }
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)");
+// a stable colour per role, so 40+ agents stay easy to tell apart
+const roleColor = r => { let h = 0; for (const c of r) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 52% 46%)`; };
 
-function groupStatus(list) {
-  return list.some(a => a.status === "running") ? "running" : list.every(a => a.status === "done") ? "done" : "stopped";
+// lanes: plugin work (W tasks), research, the current goal, earlier goals, other
+const LANES = ["current", "research", "plugin", "earlier", "other"];
+const taskId = a => ((a.task || "").match(/^([A-Z][A-Za-z]*\d+(?:-[A-Z]+\d+)?)\b/) || [])[1] || "";
+function laneOf(a, byId, seen = 0) {
+  const p = byId[a.parent_id];
+  if (p && seen < 8) return laneOf(p, byId, seen + 1);  // children live in their parent's lane
+  const id = taskId(a);
+  if (a.role === "researcher" || /^R\d+$/.test(id) || /^research/i.test(a.task || "")) return "research";
+  if (/^W\d+$/.test(id)) return "plugin";
+  const g0 = S.state.started;
+  if (!g0) return "other";
+  const t = a.timed === false ? (a.end || a.start) : a.start;
+  return t >= g0 - 60 ? "current" : "earlier";
 }
-// rows in tree order: {key, depth, agents, group (collapsed), member (group key of an expanded group)}
-function treeRows(allOpen = false) {
-  const byId = Object.fromEntries(S.all.map(a => [a.id, a])), kids = {};
-  S.all.forEach(a => (kids[byId[a.parent_id] ? a.parent_id : "supervisor"] ||= []).push(a));
-  const rows = [], keyOf = {};
-  const walk = (pid, depth, parentKey) => {
-    const groups = new Map();
-    (kids[pid] || []).forEach(a => { const g = pid + "|" + a.role; groups.set(g, [...(groups.get(g) || []), a]); });
-    for (const [g, list] of groups) {
-      if (list.length > 1 && !allOpen && !isOpen(g)) {
-        rows.push({key: g, depth, parentKey, agents: list, group: true});
-        list.forEach(a => { keyOf[a.id] = g; });
-        list.forEach(a => walk(a.id, depth + 1, g));
-      } else list.forEach((a, i) => {
-        rows.push({key: a.id, depth, parentKey, agents: [a], member: list.length > 1 ? g : null, first: i === 0});
-        keyOf[a.id] = a.id; walk(a.id, depth + 1, a.id);
-      });
-    }
-  };
-  walk("supervisor", 1, "supervisor");
-  return {rows, keyOf};
+function laneLabel(k) {
+  return {current: `Current goal${S.state.goal ? " · " + S.state.goal : ""}`, research: "Research",
+          plugin: "Plugin work (W tasks)", earlier: `Earlier goals${S.state.started ? " (before " + time(S.state.started).slice(0, 5) + ")" : ""}`,
+          other: "Other agents"}[k];
 }
-// observed loop steps: consecutive top-level agents whose roles form a pipeline loop
+function stageAt(t) {
+  let st = null;
+  for (const h of S.state.history || []) if (h.ts <= t) st = h.stage;
+  return st;
+}
+// observed loop steps between the ACTUAL agents of each round: b continues the work of the last loop-role
+// agent that finished before b started; auto-test steps only count inside the auto_test / fix / polish stages
 function loopSteps() {
-  const top = S.all.filter(a => !a.parent_id || !S.all.some(b => b.id === a.parent_id));
+  const ids = new Set(S.all.map(a => a.id));
+  const top = S.all.filter(a => !ids.has(a.parent_id) && a.timed !== false).sort((x, y) => x.start - y.start);
   const out = [];
-  for (let i = 1; i < top.length; i++) {
-    const a = top[i - 1], b = top[i], l = LOOPS.find(([f, t]) => loopRole(a.role) === f && loopRole(b.role) === t);
-    if (l) out.push({from: a, to: b, name: l[2]});
+  for (const b of top) {
+    const rb = loopRole(b.role);
+    if (!["developer", "tester", "debugger"].includes(rb)) continue;
+    const prev = top.filter(a => a !== b && a.end && a.end <= b.start + 5 && LOOP_ROLES.includes(loopRole(a.role)))
+                    .sort((x, y) => x.end - y.end).pop();
+    if (!prev) continue;
+    const l = LOOPS.find(([f, t]) => loopRole(prev.role) === f && rb === t);
+    if (!l) continue;
+    const st = stageAt(b.start);
+    if (l[2] === "auto test" && (S.state.history || []).length && !["auto_test", "fix", "polish"].includes(st)) continue;
+    out.push({from: prev, to: b, name: l[2]});
   }
   return out;
 }
-
-function renderTree() {
-  const tree = $("tree"); tree.innerHTML = "";
-  const {rows, keyOf} = treeRows();
-  const W = 210, H = 38, GAP = 46, X0 = 20, COL = 250;
-  const pos = {supervisor: {x: X0, y: 20}};
-  rows.forEach((r, i) => { pos[r.key] = {x: X0 + r.depth * COL, y: 20 + (i + 1) * GAP}; });
-  const maxDepth = Math.max(1, ...rows.map(r => r.depth));
-  const steps = loopSteps(), pairs = new Map();
-  steps.forEach(s => { const k = keyOf[s.from.id] + ">" + keyOf[s.to.id]; pairs.set(k, [...(pairs.get(k) || []), s]); });
-  const width = X0 + maxDepth * COL + W + 60 + pairs.size * 16 + 120, height = 20 + (rows.length + 1) * GAP + 20;
-  tree.setAttribute("viewBox", `0 0 ${width} ${height}`);
-  tree.style.width = width + "px"; tree.style.height = height + "px";
-  const el = (tag, attrs, parent) => { const n = document.createElementNS(NS, tag); Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v)); (parent || tree).append(n); return n; };
-  el("defs", {}).innerHTML = `<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="${css("--wait")}"/></marker>`;
-  const gE = el("g", {}), gL = el("g", {}), gN = el("g", {});
-  // parent → child edges (elbows)
-  rows.forEach(r => {
-    const p = pos[r.parentKey], c = pos[r.key]; if (!p || !c) return;
-    const px = p.x + 18, py = p.y + H / 2, cy = c.y + H / 2;
-    el("path", {d: `M${px},${py} V${cy} H${c.x}`, class: "tedge"}, gE);
-  });
-  // loop edges: arcs on the right of the nodes, numbered in run order
-  [...pairs.entries()].forEach(([k, list], i) => {
-    const [fk, tk] = k.split(">"), f = pos[fk], t = pos[tk]; if (!f || !t) return;
-    const x = f.x + W, x2 = t.x + W, y1 = f.y + H / 2 + 6, y2 = t.y + H / 2 - 6, bend = 30 + i * 16;
-    const xr = Math.max(x, x2) + bend;
-    el("path", {d: fk === tk ? `M${x},${y1 - 10} C${x + 60},${y1 - 30} ${x + 60},${y1 + 20} ${x},${y1 + 6}` :
-      `M${x},${y1} C${xr},${y1} ${xr},${y2} ${x2},${y2}`, class: "tloop", "marker-end": "url(#arr)"}, gL);
-    const lab = el("text", {x: (fk === tk ? x + 48 : xr - 6), y: (y1 + y2) / 2 + 4, class: "tloop-t"}, gL);
-    const n0 = steps.indexOf(list[0]) + 1;
-    lab.textContent = `${list[0].name}${list.length > 1 ? ` ×${list.length}` : ` #${n0}`}`;
-    const tip = el("title", {}, lab); tip.textContent = `${list[0].from.role} → ${list[0].to.role}: ${list.length} time(s)`;
-  });
-  const node = (key, p, label, sub, status, sel, onclick, small) => {
-    const g = el("g", {class: "tn " + status + (sel ? " sel" : ""), transform: `translate(${p.x},${p.y})`, tabindex: 0, role: "button", "aria-label": `${label}: ${status}`}, gN);
-    el("rect", {width: small ? 130 : W, height: H, rx: 8, stroke: css(SC[status] || "--accent")}, g);
-    el("text", {x: 10, y: 15, style: "font-weight:600"}, g).textContent = label;
-    el("text", {x: 10, y: 30, class: "sub"}, g).textContent = sub.length > 34 ? sub.slice(0, 33) + "…" : sub;
-    g.onclick = onclick; g.onkeydown = e => { if (e.key === "Enter") onclick(); };
-  };
-  const live = S.all.filter(a => a.status === "running").length;
-  node("supervisor", pos.supervisor, "supervisor", `${S.all.length} agents · ${live} running`, "running", false, () => select("supervisor"), true);
-  rows.forEach(r => {
-    if (r.group) {
-      const st = groupStatus(r.agents), run = r.agents.filter(a => a.status === "running").length;
-      node(r.key, pos[r.key], `${r.agents[0].role} ×${r.agents.length}  ▸`, `click to expand${run ? ` · ${run} running` : ""}`, st, false,
-           () => { setOpen(r.key, true); renderAll(); });
-    } else {
-      const a = r.agents[0];
-      node(r.key, pos[r.key], (r.member && r.first ? "▾ " : "") + a.role + ` · ${a.status === "running" ? "running " : ""}${took(a)}`,
-           (a.parent_id ? `child of ${a.parent}: ` : "") + (a.task || a.id), a.status, S.selId === a.id,
-           () => { if (r.member && r.first && S.selId === a.id) { setOpen(r.member, false); S.selId = null; renderAll(); } else selectAgent(a.id); });
-    }
-  });
-  $("allCount").textContent = `${S.all.length} agents (${S.all.filter(a => a.parent_id).length} children) · ${live} running`;
-  renderLoops(steps);
+// last tool call of one agent instance (events carry agent_id); falls back to the role when only one of it runs
+function lastToolOf(a) {
+  const own = S.lastTool["id:" + a.id];
+  if (own) return own;
+  const sameRole = S.all.filter(x => x.status === "running" && x.role === a.role).length;
+  return a.status === "running" && sameRole === 1 ? S.lastTool["role:" + a.role] : null;
+}
+function noteTool(e) {
+  const t = {tool: e.tool, text: e.text, ts: e.ts};
+  if (e.agent_id) S.lastTool["id:" + e.agent_id] = t;
+  if (e.agent) S.lastTool["role:" + e.agent] = t;
 }
 
-function renderLoops(steps) {
-  const n = name => steps.filter(s => s.name === name).length;
+function agentCard(a, kids) {
+  const t = lastToolOf(a), up = a.parent_id ? `child of ${a.parent}` : "started by supervisor";
+  return `<div class="card ag ${esc(a.status)}${S.selId === a.id ? " sel" : ""}" data-id="${esc(a.id)}" data-role="${esc(a.role)}">
+    <div class="top"><span class="badge" style="--c:${roleColor(a.role)}">${esc(initials(a.role))}</span><b>${esc(a.role)}</b>
+      <span class="el" data-since="${a.start}" title="running since ${time(a.start)}">${dur(ageOf(a))}</span></div>
+    <div class="task" title="${esc(a.task)}">${esc(a.task || a.id)}</div>
+    <div class="meta"><span class="tool" title="${esc(t ? t.text : "")}">${t ? `${esc(t.tool)} · ${esc(t.text)}` : "no tool call seen yet"}</span></div>
+    <div class="meta">${esc(a.model || "model ?")} · ${esc(up)}</div>
+    ${kids.map(k => `<div class="kid" data-id="${esc(k.id)}">↳ ${esc(k.role)} · ${esc(k.task || k.id)} · <span data-since="${k.start}">${dur(ageOf(k))}</span></div>`).join("")}
+  </div>`;
+}
+function supCard() {
+  const s = S.agents.supervisor, t = s.tools[s.tools.length - 1];
+  return `<div class="card ag ${s.status === "running" ? "running" : s.status === "waiting" ? "waiting" : ""}" id="supCard" data-sup="1">
+    <div class="top"><span class="badge" style="--c:var(--accent)">SUP</span><b>supervisor</b><span class="el" style="color:var(--muted)">${esc(s.status === "waiting" ? "waiting for you" : s.status)}</span></div>
+    <div class="task">stage: ${esc(LABEL[S.state.stage] || S.state.stage || "—")}</div>
+    <div class="meta"><span class="tool" title="${esc(t ? t.text : "")}">${t ? `${esc(t.tool)} · ${esc(t.text)}` : "no tool call seen yet"}</span></div>
+    <div class="meta">${esc(s.model || "main session")}</div></div>`;
+}
+
+function renderBoard() {
+  const byId = Object.fromEntries(S.all.map(a => [a.id, a])), kids = {};
+  S.all.forEach(a => { if (byId[a.parent_id]) (kids[a.parent_id] ||= []).push(a); });
+  const f = S.filter, q = f.q.toLowerCase(), filtering = !!(f.q || f.role || f.status);
+  const hit = a => (!f.role || a.role === f.role) && (!f.status || a.status === f.status) &&
+    (!q || [a.role, a.task, a.id, a.model, a.parent].join(" ").toLowerCase().includes(q));
+  const show = new Set();  // matches plus their parents, so a child is still shown under its parent
+  S.all.forEach(a => { if (hit(a)) for (let x = a, n = 0; x && !show.has(x.id) && n < 8; x = byId[x.parent_id], n++) show.add(x.id); });
+
+  // counts + filters
+  const cnt = s => S.all.filter(a => a.status === s).length;
+  $("stChips").innerHTML = ["", "running", "done", "stopped"].map(s => `<button class="st ${s}" data-st="${s}" aria-pressed="${f.status === s}">${s || "all"}<b>${s ? cnt(s) : S.all.length}</b></button>`).join(" ");
+  const roles = [...new Set(S.all.map(a => a.role))].sort();
+  const rsel = $("frole"), want = `<option value="">all roles</option>` + roles.map(r => `<option ${r === f.role ? "selected" : ""}>${esc(r)}</option>`).join("");
+  if (rsel.dataset.sig !== roles.join("|") + "#" + f.role) { rsel.innerHTML = want; rsel.dataset.sig = roles.join("|") + "#" + f.role; }
+
+  // Now strip: running top-level agents as cards (their running children inside)
+  const running = S.all.filter(a => a.status === "running" && !(byId[a.parent_id] && byId[a.parent_id].status === "running") && show.has(a.id));
+  const lastEnd = Math.max(0, ...S.all.map(a => a.end || 0));
+  let html = `<div class="nowhead"><b>Now</b><span>${running.length} agent${running.length === 1 ? "" : "s"} running${!running.length && lastEnd ? ` · last one finished ${time(lastEnd).slice(0, 5)}` : ""}</span></div>
+    <div class="nowcards">${filtering ? "" : supCard()}${running.map(a => agentCard(a, (kids[a.id] || []).filter(k => k.status === "running"))).join("")}</div>`;
+
+  // pipeline loops summary
+  const steps = loopSteps(), nl = name => steps.filter(s => s.name === name).length;
   const gates = S.state.gates || {}, g = k => (gates[k] || {}).status || "not reached";
-  $("loops").innerHTML = `<b>Pipeline loops</b>
-    <div>auto test: developer → tester → debugger → tester · round ${esc(S.state.auto_test_round || 0)} · ${n("auto test")} step(s) seen</div>
-    <div>review fix: reviewer → debugger / developer · ${n("review fix")} seen</div>
-    <div>Gate 1 plan (${esc(g("gate1_plan_approval"))}): changes → architect re-plans</div>
-    <div>Gate 2 review (${esc(g("gate2_human_review"))}): feedback → fix → debugger / developer → tester</div>
-    <div>Gate 3 deploy (${esc(g("gate3_deploy_approval"))}): rejected → fix → tester</div>`;
+  html += `<details class="loopsbox"${S.loopsOpen ? " open" : ""}><summary>Pipeline loops: auto test round ${esc(S.state.auto_test_round || 0)} · ${nl("auto test")} auto-test step(s) · ${nl("review fix")} review fix(es) <span style="color:var(--wait)">(dashed arrows on the right)</span></summary>
+    <div>auto test: developer → tester → debugger → tester (only inside the auto test / fix / polish stages)</div>
+    <div>review fix: reviewer → debugger / developer</div>
+    <div>Gate 1 plan (${esc(g("gate1_plan_approval"))}) · Gate 2 review (${esc(g("gate2_human_review"))}) · Gate 3 deploy (${esc(g("gate3_deploy_approval"))})</div></details>`;
+
+  // lanes
+  const lanes = {};
+  S.all.filter(a => !byId[a.parent_id]).forEach(a => (lanes[laneOf(a, byId)] ||= []).push(a));
+  const item = (a, d) => `<div class="it ${esc(a.status)}${d ? " kidrow" : ""}${S.selId === a.id ? " sel" : ""}${filtering && !hit(a) ? " ctx" : ""}" data-id="${esc(a.id)}" style="--d:${d}" title="${esc(a.role)} · ${esc(a.status)} · ${esc(a.task)}">
+      <span class="dot"></span><span class="badge sm" style="--c:${roleColor(a.role)}">${esc(initials(a.role))}</span>
+      <span class="r">${esc(a.role)}</span><span class="tk">${esc(a.task || a.id)}</span>
+      <span class="du"${a.status === "running" ? ` data-since="${a.start}"` : ""}>${took(a)}</span></div>`
+    + (kids[a.id] || []).filter(k => show.has(k.id)).map(k => item(k, d + 1)).join("");
+  const flat = list => list.flatMap(a => [a, ...flat(kids[a.id] || [])]);
+  for (const k of LANES) {
+    if (!lanes[k]) continue;
+    const all = flat(lanes[k]), vis = lanes[k].filter(a => show.has(a.id));
+    if (filtering && !vis.length) continue;
+    const n = all.length, run = all.filter(a => a.status === "running").length, done = all.filter(a => a.status === "done").length, stop = n - run - done;
+    const open = filtering || (S.laneOpen[k] ?? (run > 0 || n <= 16));
+    html += `<section class="lane${open ? " open" : ""}" data-lane="${k}">
+      <button class="lanehead" aria-expanded="${open}"><span class="chev">▸</span><b>${esc(laneLabel(k))}</b>
+        <span class="lc">${n} agent${n === 1 ? "" : "s"}</span>${run ? `<span class="pill run">${run} running</span>` : ""}
+        <span class="lc">${done} done${stop ? ` · ${stop} stopped` : ""}</span>
+        <span class="prog" title="${done} done, ${run} running, ${stop} stopped"><i style="width:${done / n * 100}%;background:var(--done)"></i><i style="width:${run / n * 100}%;background:var(--run)"></i></span></button>
+      <div class="lanebox"><div class="lanebody">${vis.map(a => item(a, 0)).join("")}</div></div></section>`;
+  }
+  if (!S.all.length) html += `<div class="empty">No agents recorded by Claude Code for this project yet.</div>`;
+  $("board").innerHTML = html;
+  const live = cnt("running");
+  $("allCount").textContent = `${S.all.length} agents (${S.all.filter(a => a.parent_id).length} children) · ${live} running`;
+  $("lanesAll").textContent = [...document.querySelectorAll(".lane")].every(l => l.classList.contains("open")) ? "close all" : "open all";
+  boardMotion(byId);
+  drawOverlay(steps);
+}
+
+// elements for an agent: its Now card if running, else its lane row (or the lane header when the lane is closed)
+function elFor(id) {
+  if (id === "supervisor") return $("supCard");
+  const card = document.querySelector(`#board .card[data-id="${CSS.escape(id)}"]`);
+  if (card) return card;
+  const row = document.querySelector(`#board .it[data-id="${CSS.escape(id)}"]`);
+  if (!row) return null;
+  const lane = row.closest(".lane");
+  return lane && !lane.classList.contains("open") ? lane.querySelector(".lanehead") : row;
+}
+// compare with the last render: slide new agents in, flash status changes, run a flow along parent ↔ child
+function boardMotion(byId) {
+  const prev = S.prev;
+  S.prev = Object.fromEntries(S.all.map(a => [a.id, a.status]));
+  if (!prev || S.view !== "board") return;
+  for (const a of S.all) {
+    const el = elFor(a.id), parent = byId[a.parent_id] ? a.parent_id : "supervisor";
+    if (!el) continue;
+    if (!(a.id in prev)) { el.classList.add("enter"); flow(elFor(parent), el, "--run"); }
+    else if (prev[a.id] !== a.status) {
+      el.classList.add("changed");
+      if (prev[a.id] === "running") flow(el, elFor(parent), a.status === "done" ? "--done" : "--idle");
+    }
+  }
+}
+function ovPoint(el, side) {
+  const w = $("boardWrap").getBoundingClientRect(), r = el.getBoundingClientRect(), wr = $("boardWrap");
+  const x = (side === "right" ? r.right : r.left + r.width / 2) - w.left + wr.scrollLeft;
+  const y = (side === "right" ? r.top + r.height / 2 : side === "top" ? r.top : r.bottom) - w.top + wr.scrollTop;
+  return {x, y};
+}
+function sizeOverlay() {
+  const ov = $("ov"), wr = $("boardWrap");
+  ov.setAttribute("width", wr.scrollWidth); ov.setAttribute("height", wr.scrollHeight);
+  return ov;
+}
+function flow(fromEl, toEl, color) {
+  if (!fromEl || !toEl || fromEl === toEl || REDUCED.matches || document.hidden || S.view !== "board") return;
+  const ov = sizeOverlay(), a = ovPoint(fromEl, "bottom"), b = ovPoint(toEl, "top");
+  const d = `M${a.x},${a.y} C${a.x},${(a.y + b.y) / 2} ${b.x},${(a.y + b.y) / 2} ${b.x},${b.y}`;
+  const g = document.createElementNS(NS, "g");
+  g.innerHTML = `<path class="flow" d="${d}" stroke="${css(color)}"/><circle r="5" fill="${css(color)}"><animateMotion dur="0.9s" fill="freeze" path="${d}"/></circle>`;
+  ov.append(g);
+  setTimeout(() => g.remove(), 1800);
+}
+// loop arrows on the right of the actual agents of each auto-test / review round
+function drawOverlay(steps) {
+  const ov = sizeOverlay();
+  ov.querySelectorAll(".loopg").forEach(n => n.remove());
+  if (S.view !== "board") return;
+  const g = document.createElementNS(NS, "g"); g.setAttribute("class", "loopg");
+  g.innerHTML = `<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="${css("--wait")}"/></marker></defs>`;
+  const rowOf = id => { const r = document.querySelector(`#board .it[data-id="${CSS.escape(id)}"]`); const l = r && r.closest(".lane"); return l && l.classList.contains("open") ? r : null; };
+  const count = {};
+  steps.forEach((s, i) => {
+    const f = rowOf(s.from.id), t = rowOf(s.to.id);
+    if (!f || !t) return;
+    count[s.name] = (count[s.name] || 0) + 1;
+    const body = f.closest(".lanebody"), xr = ovPoint(body, "right").x - 100 + 4;
+    const a = ovPoint(f, "right"), b = ovPoint(t, "right"), bend = 18 + (i % 4) * 14;
+    a.x = b.x = xr;
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", `M${a.x},${a.y} C${a.x + bend * 2},${a.y} ${b.x + bend * 2},${b.y} ${b.x},${b.y}`);
+    p.setAttribute("class", "tloop"); p.setAttribute("marker-end", "url(#arr)");
+    const tip = document.createElementNS(NS, "title"); tip.textContent = `${s.name} #${count[s.name]}: ${s.from.role} (${s.from.task}) → ${s.to.role} (${s.to.task})`;
+    p.append(tip); g.append(p);
+    const lab = document.createElementNS(NS, "text");
+    lab.setAttribute("x", a.x + bend * 1.5 + 4); lab.setAttribute("y", (a.y + b.y) / 2 + 4); lab.setAttribute("class", "tloop-t");
+    lab.textContent = `${s.name === "auto test" ? "test" : "fix"} #${count[s.name]}`;
+    g.append(lab);
+  });
+  ov.append(g);
+}
+function boardClick(ev) {
+  const lh = ev.target.closest(".lanehead");
+  if (lh) {
+    const lane = lh.closest(".lane"), k = lane.dataset.lane, open = !lane.classList.contains("open");
+    lane.classList.toggle("open", open); lh.setAttribute("aria-expanded", String(open));
+    S.laneOpen[k] = open; try { localStorage.setItem("wf-lanes", JSON.stringify(S.laneOpen)); } catch {}
+    $("lanesAll").textContent = [...document.querySelectorAll(".lane")].every(l => l.classList.contains("open")) ? "close all" : "open all";
+    setTimeout(() => drawOverlay(loopSteps()), REDUCED.matches ? 0 : 320);
+    return;
+  }
+  if (ev.target.closest("summary")) { setTimeout(() => { S.loopsOpen = ev.target.closest("details").open; drawOverlay(loopSteps()); }, 0); return; }
+  const it = ev.target.closest("[data-id]");
+  if (it) { selectAgent(it.dataset.id); return; }
+  if (ev.target.closest("[data-sup]")) select("supervisor");
+}
+$("board").addEventListener("click", boardClick);
+$("fq").addEventListener("input", e => { S.filter.q = e.target.value.trim(); renderBoard(); });
+$("frole").addEventListener("change", e => { S.filter.role = e.target.value; renderBoard(); });
+$("stChips").addEventListener("click", e => { const b = e.target.closest("[data-st]"); if (b) { S.filter.status = b.dataset.st; renderBoard(); } });
+$("lanesAll").onclick = () => {
+  const open = document.querySelectorAll(".lane:not(.open)").length > 0;
+  document.querySelectorAll(".lane").forEach(l => { S.laneOpen[l.dataset.lane] = open; });
+  try { localStorage.setItem("wf-lanes", JSON.stringify(S.laneOpen)); } catch {}
+  renderBoard();
+};
+addEventListener("resize", () => { if (S.view === "board") drawOverlay(loopSteps()); });
+// live elapsed timers (no server calls)
+setInterval(() => {
+  const t = Date.now() / 1000;
+  document.querySelectorAll("#board [data-since]").forEach(el => { el.textContent = dur(t - +el.dataset.since); });
+}, 1000);
+// a tool call updates the matching Now card at once, without waiting for the next snapshot
+function liveTool(e) {
+  if (S.view !== "board") return;
+  let card = e.agent_id && document.querySelector(`#board .card[data-id="${CSS.escape(e.agent_id)}"]`);
+  if (!card && e.agent === "supervisor" && !e.agent_id) card = $("supCard");
+  if (!card && e.agent) { const c = document.querySelectorAll(`#board .card[data-role="${CSS.escape(e.agent)}"]`); if (c.length === 1) card = c[0]; }
+  const span = card && card.querySelector(".tool");
+  if (!span) return;
+  span.textContent = `${e.tool} · ${e.text}`; span.title = e.text || "";
+  span.classList.remove("tick"); void span.offsetWidth; span.classList.add("tick");
+  setTimeout(() => span.classList.remove("tick"), 700);
+}
+
+function treeRows() {  // table rows in tree order: parent, then its children
+  const byId = Object.fromEntries(S.all.map(a => [a.id, a])), kids = {};
+  S.all.forEach(a => (kids[byId[a.parent_id] ? a.parent_id : "supervisor"] ||= []).push(a));
+  const rows = [];
+  const walk = (pid, depth) => (kids[pid] || []).forEach(a => { rows.push({depth, agents: [a]}); if (depth < 9) walk(a.id, depth + 1); });
+  walk("supervisor", 1);
+  return {rows};
 }
 
 function renderTable() {
-  const {rows} = treeRows(true);
+  const {rows} = treeRows();
   $("tableWrap").innerHTML = `<table class="all"><thead><tr><th>agent</th><th>parent</th><th>task</th><th>status</th><th>started</th><th>duration</th><th>id</th><th>model</th></tr></thead><tbody>${
     rows.map(r => { const a = r.agents[0]; return `<tr data-id="${esc(a.id)}"><td style="padding-left:${8 + (r.depth - 1) * 18}px">${r.depth > 1 ? "↳ " : ""}${esc(a.role)}</td>
       <td>${esc(a.parent)}</td><td class="task">${esc(a.task)}</td><td style="color:var(${SC[a.status] || "--idle"})">${esc(a.status)}</td>
@@ -609,13 +867,16 @@ function renderTable() {
 
 function selectAgent(id) {
   const a = S.all.find(x => x.id === id); if (!a) return;
-  S.selId = id; if (S.view === "tree") renderTree();
-  const kids = S.all.filter(x => x.parent_id === id);
+  S.selId = id;
+  document.querySelectorAll("#board .sel").forEach(n => n.classList.remove("sel"));
+  document.querySelectorAll(`#board [data-id="${CSS.escape(id)}"]`).forEach(n => n.classList.add("sel"));
+  const kids = S.all.filter(x => x.parent_id === id), t = lastToolOf(a);
   $("detail").innerHTML = `<h2>${esc(a.role)}</h2><div class="kv">
     <b>status</b><span style="color:var(${SC[a.status] || "--idle"})">${esc(a.status)}</span>
     <b>task</b><span>${esc(a.task || "—")}</span><b>parent</b><span>${esc(a.parent)}${a.parent_id ? ` (${esc(a.parent_id.slice(0, 10))})` : ""}</span>
     <b>depth</b><span>${esc(a.depth)}</span><b>children</b><span>${esc(kids.map(k => `${k.role} (${k.status})`).join(", ") || "none")}</span>
     <b>started</b><span>${time(a.start)}</span><b>ended</b><span>${a.end ? time(a.end) : "—"}</span><b>duration</b><span>${took(a)}</span>
+    <b>last tool</b><span>${t ? esc(`${t.tool} · ${t.text}`) : "—"}</span>
     <b>model</b><span>${esc(a.model || "—")}</span><b>agent id</b><span style="font-family:var(--mono)">${esc(a.id)}</span>
     <b>session</b><span style="font-family:var(--mono)">${esc(a.session.slice(0, 8))}</span></div>
     ${S.agents[a.role] ? `<p><button class="btn" id="roleView">Role details, messages, tool calls</button></p>` : ""}`;
@@ -623,19 +884,13 @@ function selectAgent(id) {
 }
 
 function renderAll() {
-  $("treeWrap").hidden = S.view !== "tree"; $("loops").hidden = S.view !== "tree";
-  $("tableWrap").hidden = S.view !== "table"; svg.hidden = S.view !== "roles";
-  $("expandAll").hidden = S.view !== "tree";
-  $("expandAll").textContent = groupKeys().every(isOpen) ? "collapse same roles" : "expand all";
+  $("boardWrap").hidden = S.view !== "board";
+  $("tableWrap").hidden = S.view !== "table"; svg.toggleAttribute("hidden", S.view !== "roles"); $("legend").hidden = S.view !== "roles";
+  ["fq", "frole", "stChips", "lanesAll"].forEach(id => { $(id).hidden = S.view !== "board"; });
   document.querySelectorAll(".views [data-v]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === S.view)));
-  if (S.view === "tree") renderTree(); else if (S.view === "table") renderTable();
+  if (S.view === "board") renderBoard(); else if (S.view === "table") renderTable();
 }
 document.querySelectorAll(".views [data-v]").forEach(b => b.onclick = () => { S.view = b.dataset.v; history.replaceState(null, "", "#" + S.view); renderAll(); if (S.view === "roles") render(); });
-$("expandAll").onclick = () => {
-  const all = groupKeys(), open = !all.every(isOpen);
-  all.forEach(g => setOpen(g, open));
-  renderAll();
-};
 let allTimer = null;
 function refreshAll(delay = 1500) {  // re-read Claude Code's agent records soon after a start or report
   clearTimeout(allTimer);
@@ -765,10 +1020,12 @@ $("newBtn").onclick = async () => {
   catch (e) { $("newMsg").textContent = e.message; $("newMsg").className = "msg err"; }
 };
 function showTab(which) {
-  const agents = which === "agents";
-  $("tabMap").setAttribute("aria-selected", String(!agents)); $("tabAgents").setAttribute("aria-selected", String(agents));
-  document.querySelector("main").hidden = agents; $("pipeline").hidden = agents; $("agentsView").hidden = !agents;
-  document.body.style.gridTemplateRows = agents ? "auto minmax(0, 1fr)" : "";
+  const agents = which === "agents", graph = which === "graph", map = !agents && !graph;
+  $("tabMap").setAttribute("aria-selected", String(map)); $("tabAgents").setAttribute("aria-selected", String(agents));
+  $("tabGraph").setAttribute("aria-selected", String(graph));
+  document.querySelector("main").hidden = !map; $("pipeline").hidden = !map; $("agentsView").hidden = !agents; $("graphView").hidden = !graph;
+  document.body.style.gridTemplateRows = map ? "" : "auto minmax(0, 1fr)";
+  if (window.graphTab) window.graphTab(graph);
   if (agents) loadAgents();
 }
 $("tabMap").onclick = () => showTab("map");
@@ -796,6 +1053,7 @@ async function boot() {
   es.onmessage = m => {
     let e; try { e = JSON.parse(m.data); } catch { return; }
     if (handle(e, true)) render();
+    if (S.view === "board" && ["idle", "message", "stage", "gate"].includes(e.kind) && $("supCard")) $("supCard").outerHTML = supCard();
     if (["delegate", "report"].includes(e.kind) && e.to !== "free-llm") refreshAll();
     header();
     if (S.sel) detail();
@@ -807,5 +1065,6 @@ async function boot() {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
 boot().catch(err => { $("conn").textContent = "server not reachable: " + err; });
 </script>
+<script src="/graph.js"></script>
 </body>
 </html>
