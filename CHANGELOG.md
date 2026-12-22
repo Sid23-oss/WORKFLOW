@@ -5,6 +5,7 @@ All notable changes to WORKFLOW. Versions follow `MAJOR.MINOR.PATCH`. Each versi
 ## [0.3.0] — in progress (branch `release/v0.3.0`, not merged yet)
 
 ### Added
+- **Child agents on the map**: a child shows under its parent with a "child of <role>" tag (live and finished), events record the parent, the hub counts children, and roles must start children as WORKFLOW roles. Claude Code's internal side agents no longer appear as stray `general-purpose` reports.
 - **Child agents**: every role except the deployer may start up to 3 child agents per task (one level deep, set per handoff with `children:`). Child reports go to their parent on the agent map, and the loop check counts each agent separately. New projects get a default token budget of 3,000,000.
 - **Usage-saver mode**: reads the real Claude plan usage (5-hour and weekly) from Claude Code's status line, which `wf init` now sets per project.
   - Four modes: normal, saver, critical, limit.

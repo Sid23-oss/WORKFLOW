@@ -57,6 +57,8 @@ History:
   - All agents use `disallowedTools`. Read-only roles block `Edit, NotebookEdit`; only the deployer (and new drafted or custom roles) block `Agent`.
   - A subagent can start a child agent (verified). Child transcripts sit flat in the same `subagents/` folder, with `parentAgentId` and `spawnDepth` in `.meta.json`. The 3-child, depth-1 limit is in the agents' instructions only.
 - **Subagent hooks**:
+  - No hook payload has a parent field (seen on 2.1.355). Inside a subagent: `agent_id`, `agent_type`. PostToolUse(Agent) `tool_response` has `agentId`. `.meta.json` has `toolUseId`, `parentAgentId`, `spawnDepth`; it does not exist yet at SubagentStart, but does by the agent's first tool call.
+  - Claude Code's internal side agents fire SubagentStop with no transcript or meta file.
   - Hooks fire inside subagents with `agent_id` and `agent_type`. A call without `agent_id` comes from the main session.
   - Background agents return `isAsync: true` in PostToolUse. The real end is `SubagentStop` (which has `agent_transcript_path`; its `.meta.json` gives `toolUseId`).
 - **Steering**:

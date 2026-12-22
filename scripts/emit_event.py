@@ -52,6 +52,62 @@ def who(data, live):
     return "supervisor"
 
 
+def meta_for(data, aid):
+    """Claude Code's <session>/subagents/agent-<id>.meta.json: toolUseId, parentAgentId, spawnDepth.
+    Not there yet at SubagentStart, but it is by the agent's first tool call."""
+    try:
+        if data.get("agent_transcript_path"):
+            return read_json(Path(data["agent_transcript_path"]).with_suffix(".meta.json"), {})
+        if aid and data.get("transcript_path"):
+            d = Path(data["transcript_path"]).with_suffix("") / "subagents"
+            return read_json(d / f"agent-{aid}.meta.json", {})
+    except (OSError, ValueError, TypeError):
+        pass
+    return {}
+
+
+def link(live, aid, key, parent=None, parent_id=None):
+    """Remember which live entry and which parent belong to agent_id."""
+    entry = live["live"].get(key)
+    if entry:
+        entry["agent_id"] = aid
+        parent, parent_id = entry.get("parent"), entry.get("parent_id")
+    if not parent:
+        return {}
+    links = live.setdefault("parents", {})
+    links[aid] = {"parent": parent, "parent_id": parent_id}
+    for old in list(links)[:-300]:
+        del links[old]
+    return links[aid]
+
+
+def parent_of(data, live, aid):
+    """{"parent": role, "parent_id": agent_id or None} for a subagent, {} if it can't be known."""
+    if not aid:
+        return {}
+    known = live.get("parents", {}).get(aid)
+    if known:
+        return known
+    meta = meta_for(data, aid)
+    if not meta:
+        return {}
+    pid = meta.get("parentAgentId")
+    parent = live["names"].get(pid, f"agent-{pid[:6]}") if pid else "supervisor"
+    return link(live, aid, meta.get("toolUseId"), parent, pid)
+
+
+def caller_fields(data, live, field="parent"):
+    """Extra event fields for a call made inside a subagent (nothing for the main session)."""
+    aid = data.get("agent_id")
+    if not aid:
+        return {}
+    out = {"agent_id": aid}
+    parent = parent_of(data, live, aid).get("parent")
+    if parent:
+        out[field] = parent
+    return out
+
+
 def last_text(transcript_path, limit=600):
     """Final assistant text of a subagent transcript (its report to the supervisor)."""
     try:
@@ -81,8 +137,9 @@ def report(live, key, agent, text, info):
     del reported[:-300]
     # a child reports to the agent that started it; "still" counts other live agents of this role
     parent = (info or {}).get("parent") or "supervisor"
-    still = sum(1 for v in live["live"].values() if v.get("agent") == agent)
-    append_event({"kind": "report", "from": agent, "to": parent, "agent": agent, "id": key, "still": still,
+    still = sum(1 for v in live["live"].values()
+                if v.get("agent") == agent and (v.get("parent") or "supervisor") == parent)
+    append_event({"kind": "report", "from": agent, "to": parent, "parent": parent, "agent": agent, "id": key, "still": still,
                   "text": text or "(finished)", "seconds": round(now() - info["start"], 1) if info else None})
 
 
@@ -110,8 +167,11 @@ def handle(data):
         src = who(data, live)
         key = data.get("tool_use_id") or f"{target}-{now()}"
         live["live"][key] = {"agent": target, "start": now(), "task": short(tin.get("description", ""), 120),
-                             "parent": src}
-        append_event({"kind": "delegate", "from": src, "to": target, "agent": src, "id": key,
+                             "parent": src, "parent_id": data.get("agent_id")}
+        nested = caller_fields(data, live, "from_parent")
+        if nested:
+            nested["parent_id"] = nested.pop("agent_id")
+        append_event({"kind": "delegate", "from": src, "to": target, "agent": src, "id": key, "parent": src, **nested,
                       "text": short(tin.get("description", ""), 120),
                       "prompt": short(tin.get("prompt", ""), 600)})
         blocked, msg = __import__("watchdog").check(src, data)
@@ -123,9 +183,12 @@ def handle(data):
         key = data.get("tool_use_id")
         target = (live["live"].get(key) or {}).get("agent") or norm(tin.get("subagent_type")) or "general-purpose"
         resp = data.get("tool_response")
+        if key and isinstance(resp, dict) and resp.get("agentId"):
+            link(live, resp["agentId"], key)
         if isinstance(resp, dict) and (resp.get("isAsync") or resp.get("status") in ("async_launched", "running")):
             # background agent: it is still working; SubagentStop reports when it really ends
-            append_event({"kind": "note", "agent": target, "id": key, "text": f"{target} running in background"})
+            append_event({"kind": "note", "agent": target, "id": key, "text": f"{target} running in background",
+                          "parent": (live["live"].get(key) or {}).get("parent") or "supervisor"})
         else:
             if isinstance(resp, dict):
                 content = resp.get("content") or resp
@@ -140,12 +203,12 @@ def handle(data):
         src = who(data, live)
         to = str(tin.get("to", ""))
         to = live["names"].get(to, to)
-        append_event({"kind": "message", "from": src, "to": to, "agent": src,
+        append_event({"kind": "message", "from": src, "to": to, "agent": src, **caller_fields(data, live),
                       "text": short(tin.get("message") or tin.get("summary") or "", 300)})
 
     elif ev == "PreToolUse":
         src = who(data, live)
-        e = {"kind": "tool", "agent": src, "tool": tool, "text": tool_summary(tool, tin)}
+        e = {"kind": "tool", "agent": src, "tool": tool, "text": tool_summary(tool, tin), **caller_fields(data, live)}
         if tool.startswith(("mcp__free-llm__", "mcp__plugin_workflow_free-llm__")):
             e.update({"kind": "delegate", "from": src, "to": "free-llm", "text": f"{tool.split('__')[-1]}: "
                       + short(tin.get("task") or tin.get("focus") or "", 120)})
@@ -164,17 +227,24 @@ def handle(data):
             live["names"][aid] = atype
 
     elif ev == "SubagentStop":
-        aid, atype = data.get("agent_id"), norm(data.get("agent_type")) or "general-purpose"
-        if aid:
-            live["names"][aid] = atype
+        aid, atype = data.get("agent_id"), norm(data.get("agent_type"))
         tpath = data.get("agent_transcript_path") or ""
-        meta = read_json(Path(tpath).with_suffix(".meta.json"), {}) if tpath else {}
+        meta = meta_for(data, aid)
         key = meta.get("toolUseId")
-        if key not in live["live"]:  # no link in meta: take the oldest live agent of this type
-            key = next((k for k, v in sorted(live["live"].items(), key=lambda kv: kv[1]["start"])
-                        if v["agent"] == atype), key or f"{atype}-{aid}")
-        info = live["live"].pop(key, None)
-        report(live, key, atype, last_text(tpath), info)
+        if not key:  # no link in meta: the entry linked to this agent_id
+            key = next((k for k, v in live["live"].items() if aid and v.get("agent_id") == aid), None)
+        # Claude Code's own side agents stop without a transcript, meta or Agent call: not ours to show
+        phantom = not key and tpath and not Path(tpath).exists()
+        if not phantom:
+            atype = atype or "general-purpose"
+            if aid:
+                live["names"][aid] = atype
+            if not key:  # older Claude Code: take the oldest unlinked live agent of this type
+                key = next((k for k, v in sorted(live["live"].items(), key=lambda kv: kv[1]["start"])
+                            if v["agent"] == atype and not v.get("agent_id")), f"{atype}-{aid}")
+            up = parent_of(data, live, aid)
+            info = live["live"].pop(key, None)
+            report(live, key, atype, last_text(tpath), info or ({**up, "start": now()} if up else None))
         refresh_tokens = True
 
     elif ev == "SessionStart":

@@ -47,7 +47,7 @@ async function load(){
       <div><span class="pill ${p.stage.startsWith("gate")?"gate":""}">${esc(p.stage)}</span>
         ${p.waiting?`<span class="pill gate">waiting for you</span>`:""}
         ${p.paused?`<span class="pill paused">watchdog paused</span>`:""}</div>
-      <div class="muted">running: ${esc(p.running.join(", ")||"none")}</div>
+      <div class="muted">running (${p.count}): ${esc(p.running.join(", ")||"none")}</div>
       <div class="bar"><i style="width:${pct}%"></i></div>
       <div class="muted">${p.tokens.toLocaleString()} / ${p.budget.toLocaleString()} Claude tokens</div></a>`}).join("")
     :`<div class="empty">No dashboards running. In a project folder: <code>wf start</code></div>`;
@@ -83,7 +83,10 @@ def projects():
             except Exception:
                 budget = 1_500_000
         out.append({"name": e.get("name"), "path": path, "port": e.get("port"), "goal": st.get("goal", ""),
-                    "stage": st.get("stage", "-"), "running": sorted({v["agent"] for v in live.values()}),
+                    "stage": st.get("stage", "-"), "running": sorted({v["agent"] + (f" (child of {v['parent']})"
+                                                        if v.get("parent") not in (None, "supervisor") else "")
+                                       for v in live.values()}),
+                    "count": len(live),
                     "waiting": any(g.get("status") == "waiting" for g in (st.get("gates") or {}).values()),
                     "paused": (st_dir / "PAUSED").exists(),
                     "tokens": tok.get("total_budget_tokens", 0), "budget": budget})

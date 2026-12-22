@@ -42,6 +42,23 @@ def read_json(p, default):
         return default
 
 
+def nesting(events, live):
+    """{parent role: [child agents]} for agents started by another agent, live and finished."""
+    kids = {}
+    for e in events:
+        if e.get("kind") == "delegate" and e.get("to") != "free-llm" and (e.get("parent") or e.get("from")):
+            parent = e.get("parent") or e.get("from")
+            if parent != "supervisor":
+                kids[e.get("id")] = {"agent": e.get("to"), "parent": parent, "task": e.get("text", ""), "running": False}
+    for key, v in live.get("live", {}).items():
+        if v.get("parent") not in (None, "supervisor"):
+            kids[key] = {"agent": v.get("agent"), "parent": v["parent"], "task": v.get("task", ""), "running": True}
+    tree = {}
+    for key, k in kids.items():
+        tree.setdefault(k.pop("parent"), []).append(dict(k, id=key))
+    return tree
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -144,10 +161,11 @@ class Handler(BaseHTTPRequestHandler):
                     events.append(json.loads(line))
                 except json.JSONDecodeError:
                     pass
-        body = {"project": {"name": ROOT.name, "path": str(ROOT)},
+        live = read_json(STATE / "agents_live.json", {})
+        body = {"children": nesting(events, live), "project": {"name": ROOT.name, "path": str(ROOT)},
                 "state": read_json(STATE / "state.json", {}),
                 "tokens": read_json(STATE / "tokens.json", {}),
-                "live": read_json(STATE / "agents_live.json", {}),
+                "live": live,
                 "paused": read_json(STATE / "PAUSED", None) if (STATE / "PAUSED").exists() else None,
                 "budget": budget(), "events": events, "offset": offset, "usage": usage_info()}
         self._send(200, json.dumps(body, default=str))

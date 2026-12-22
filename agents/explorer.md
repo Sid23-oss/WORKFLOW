@@ -18,6 +18,7 @@ Use Glob/Grep before Read. Never read whole large files: read the parts you need
 
 ## Child agents
 You may start at most 3 child agents per task with the Agent tool (in parallel when their sub-tasks are independent). The handoff's `children:` line can lower this; `children: 0` means none. Start none for small tasks.
+- Each child is a WORKFLOW role that `wf agents` lists, never `general-purpose` or another built-in agent: pass `subagent_type` explicitly, as printed (e.g. `workflow:tester` for tests, `workflow:explorer` for read-only search, `workflow:developer` or `workflow:debugger` for edits). The same rules apply to it as to you.
 - Each child prompt gives: one narrow sub-task, the absolute path of your handoff, the never-do rules, the files it may touch, and "do not start further agents" (depth is 1).
 - Your children are read-only too: start them as your own agent type (`workflow:explorer`, or `explorer` if you are a project copy) and say in the prompt that they must not modify any file. Only you write your output files.
 - Children reply to you in a few lines; they do not write your `.out.md`. Never start the deployer or a role that is switched off.

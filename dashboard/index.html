@@ -176,23 +176,39 @@ const time = ts => ts ? new Date(ts * 1000).toLocaleTimeString([], {hour: "2-dig
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
+// a child agent (started by another agent) gets its own node, keyed "parent/role"
+const keyOf = (role, parent) => role && parent && parent !== "supervisor" && !FIXED[role] ? `${parent}/${role}` : role;
 function agent(name) {
   if (!name) return null;
-  if (!S.agents[name]) S.agents[name] = { name, status: "idle", task: "", tools: [], msgs: [], tokens: null, model: "", last: 0 };
+  if (!S.agents[name]) {
+    const i = name.lastIndexOf("/");
+    const parent = i < 0 ? "" : name.slice(0, i), role = name.slice(i + 1);
+    if (parent) agent(parent);
+    S.agents[name] = { name, role, parent, ids: new Set(), status: "idle", task: "", tools: [], msgs: [], tokens: null, model: "", last: 0 };
+  }
   return S.agents[name];
 }
 Object.keys(FIXED).forEach(agent);
 
 function layout() {
-  const workers = Object.keys(S.agents).filter(n => !FIXED[n] && n !== "subagents");
+  const workers = Object.keys(S.agents).filter(n => !FIXED[n] && n !== "subagents" && !S.agents[n].parent);
+  const kids = Object.values(S.agents).filter(a => a.parent);
   const pos = {};
-  const n = workers.length, cx = 500, cy = 315, rx = 380, ry = 230;
+  // pull the ring in and widen the view when there are children to hang outside their parents
+  const n = workers.length, cx = 500, cy = 315, rx = kids.length ? 300 : 380, ry = kids.length ? 185 : 230;
+  svg.setAttribute("viewBox", kids.length ? "-70 -50 1140 750" : "0 0 1000 620");
   // spread on an ellipse around the supervisor over 300°, leaving the top wedge for human + watchdog
   workers.forEach((w, i) => {
     const a = -Math.PI / 3 + (i + 0.5) * (5 * Math.PI / 3) / n;
     pos[w] = { x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a) };
   });
   for (const [k, v] of Object.entries(FIXED)) pos[k] = v;
+  kids.sort((a, b) => a.parent.split("/").length - b.parent.split("/").length).forEach(k => {
+    const p = pos[k.parent]; if (!p) return;
+    const sibs = kids.filter(x => x.parent === k.parent), i = sibs.indexOf(k);
+    const a = Math.atan2(p.y - cy, p.x - cx) + (i - (sibs.length - 1) / 2) * 1.0;
+    pos[k.name] = { x: p.x + 130 * Math.cos(a), y: p.y + 120 * Math.sin(a) };
+  });
   return pos;
 }
 
@@ -216,7 +232,7 @@ function render() {
   };
   edge("human", "supervisor");
   edge("watchdog", "supervisor", "dash");
-  for (const n of Object.keys(POS)) if (!FIXED[n]) edge("supervisor", n);
+  for (const n of Object.keys(POS)) if (!FIXED[n]) edge(S.agents[n].parent || "supervisor", n);
   const freeUsers = new Set(Object.values(S.agents).filter(a => a.usedFree).map(a => a.name));
   freeUsers.forEach(n => edge(n, "free-llm", "dash"));
 
@@ -228,19 +244,20 @@ function render() {
     g.setAttribute("tabindex", "0");
     g.setAttribute("role", "button");
     g.setAttribute("aria-label", `${name}: ${a.status}`);
-    const r = name === "supervisor" ? 40 : 30;
+    const r = name === "supervisor" ? 40 : a.parent ? 21 : 30;
     const c = document.createElementNS(NS, "circle");
     c.setAttribute("r", r); c.setAttribute("class", "ring");
     c.setAttribute("stroke", FIXED[name] && a.status === "idle" ? css(FIXED[name].color) : statusColor(a));
     const t = document.createElementNS(NS, "text");
-    t.setAttribute("y", r + 18); t.textContent = name;
+    t.setAttribute("y", r + 18); t.textContent = a.role + (a.ids.size > 1 ? ` ×${a.ids.size}` : "");
     const sub = document.createElementNS(NS, "text");
     sub.setAttribute("y", r + 33); sub.setAttribute("class", "sub");
     const tok = a.tokens ? fmt(a.tokens.budget_tokens) + " tok" : "";
     sub.textContent = a.status === "running" ? (a.task || "working").slice(0, 34) : (FIXED[name]?.sub || tok || a.status);
     const icon = document.createElementNS(NS, "text");
-    icon.setAttribute("y", 5); icon.textContent = initials(name);
+    icon.setAttribute("y", 5); icon.textContent = initials(a.role);
     icon.setAttribute("style", "font-weight:600;font-size:14px");
+    if (a.parent) sub.textContent = "child of " + a.parent.split("/").pop();
     g.append(c, icon, t, sub);
     g.onclick = () => select(name);
     g.onkeydown = e => { if (e.key === "Enter") select(name); };
@@ -270,34 +287,39 @@ function push(a, list, item, max = 200) { if (!a) return; a[list].push(item); if
 function handle(e, live) {
   const ts = e.ts || Date.now() / 1000;
   let from = e.from || e.agent, to = e.to || "";
+  // the node of whoever made this call, and of the agent being started or reporting
+  const caller = role => keyOf(role, e.from_parent || (e.kind === "tool" || e.kind === "message" ? e.parent : ""));
   let redraw = false;
   switch (e.kind) {
     case "run": Object.values(S.agents).forEach(a => { if (!FIXED[a.name]) a.status = "idle"; }); break;
     case "message": {
-      const f = agent(e.from || "human"), t = agent(e.to || "supervisor");
+      const f = agent(caller(e.from || "human")), t = agent(e.to || "supervisor");
       push(t, "msgs", {ts, dir: "in", peer: f.name, text: e.text});
       if (f.name !== "human") push(f, "msgs", {ts, dir: "out", peer: t.name, text: e.text});
       if (t.name === "supervisor") t.status = "running";
       if (live) animate(f.name, t.name, "--human"); redraw = true; break; }
     case "delegate": {
-      const t = agent(to); const f = agent(from === "subagents" ? "supervisor" : from);
+      const child = keyOf(to, e.parent || e.from);
+      const t = agent(child); const f = agent(from === "subagents" ? "supervisor" : caller(from));
+      if (to !== "free-llm" && e.id) t.ids.add(e.id);
       if (to === "free-llm") { f.usedFree = true; t.status = "running"; t.task = e.text; }
       else { t.status = "running"; t.task = e.text; t.since = ts; }
       push(t, "msgs", {ts, dir: "in", peer: f.name, text: e.text, prompt: e.prompt});
       push(f, "msgs", {ts, dir: "out", peer: to, text: e.text});
-      if (live) animate(f.name, to, to === "free-llm" ? "--free" : "--accent");
+      if (live) { if (!POS[child]) render(); animate(f.name, child, to === "free-llm" ? "--free" : "--accent"); }
       redraw = true; break; }
     case "report": {
-      const f = agent(from);
+      const f = agent(keyOf(from, e.parent || e.to));
       const head = (e.text || "").toLowerCase().slice(0, 80);
       f.status = e.still ? "running" : /blocked/.test(head) ? "blocked" : /failed/.test(head) ? "failed" : "done";
       const up = e.to || "supervisor";
       push(f, "msgs", {ts, dir: "out", peer: up, text: e.text});
-      push(agent(up), "msgs", {ts, dir: "in", peer: from, text: e.text});
-      if (live) animate(from, up, ["done", "running"].includes(f.status) ? "--done" : "--block");
+      const boss = f.parent || up;
+      push(agent(boss), "msgs", {ts, dir: "in", peer: from, text: e.text});
+      if (live) animate(f.name, boss, ["done", "running"].includes(f.status) ? "--done" : "--block");
       redraw = true; break; }
     case "tool": {
-      const a = e.agent === "subagents" ? null : agent(e.agent);
+      const a = e.agent === "subagents" ? null : agent(keyOf(e.agent, e.parent));
       push(a, "tools", {ts, tool: e.tool, text: e.text}); if (a) a.last = ts; break; }
     case "free_llm": {
       const a = agent("free-llm");
@@ -331,10 +353,11 @@ function drawRow(e) {
   const rows = $("rows");
   const d = document.createElement("div");
   d.className = "row";
-  const who = e.from && e.to ? `${e.from} → ${e.to}` : (e.agent || "");
+  const child = e.parent && e.parent !== "supervisor";
+  const who = e.from && e.to ? `${e.from} → ${e.to}` : (child ? `${e.parent} ↳ ${e.agent}` : e.agent || "");
   const color = {delegate: "--accent", report: "--done", gate: "--wait", watchdog: "--block", free_llm: "--free", message: "--human", error: "--block"}[e.kind];
   d.innerHTML = `<span class="k">${time(e.ts)}</span><span class="who">${esc(who)}</span><span class="k" style="${color ? `color:var(${color})` : ""}">${esc(e.kind)}</span><span class="txt" title="${esc(e.text)}">${esc(e.tool ? e.tool + " · " : "")}${esc(e.text)}</span>`;
-  d.onclick = () => select(e.kind === "delegate" ? e.to : (e.agent || e.from));
+  d.onclick = () => select(e.kind === "delegate" ? keyOf(e.to, e.parent || e.from) : keyOf(e.agent || e.from, e.parent));
   rows.append(d);
   while (rows.children.length > 600) rows.firstChild.remove();
   if ($("follow").checked) $("stream").scrollTop = $("stream").scrollHeight;
@@ -372,33 +395,35 @@ function select(name) {
 }
 function detail() {
   const a = S.agents[S.sel]; if (!a) return;
-  const tasks = Object.entries(S.state.tasks || {}).filter(([, t]) => t.agent === a.name);
+  const tasks = Object.entries(S.state.tasks || {}).filter(([, t]) => !a.parent && t.agent === a.role);
   const t = a.tokens;
   const files = tasks.flatMap(([id]) => [`state/handoffs/${id}.in.md`, `state/handoffs/${id}.out.md`]);
-  if (a.name === "supervisor") files.push("state/plan.md", "state/state.json");
-  if (a.name === "explorer") files.push("state/repo_map.md");
-  if (a.name === "architect") files.push("state/plan.md");
-  if (a.name === "tester") files.push("state/test_report.md");
-  if (a.name === "reviewer") files.push("state/review.md");
-  if (a.name === "human") files.push("intake/goal.md", "intake/resources.md", "intake/human_feedback.md", "intake/polish_requests.md");
-  if (a.name === "deployer") files.push("state/deploy_plan.md", "state/deploy_log.md");
+  if (a.role === "supervisor") files.push("state/plan.md", "state/state.json");
+  if (a.role === "explorer") files.push("state/repo_map.md");
+  if (a.role === "architect") files.push("state/plan.md");
+  if (a.role === "tester") files.push("state/test_report.md");
+  if (a.role === "reviewer") files.push("state/review.md");
+  if (a.role === "human") files.push("intake/goal.md", "intake/resources.md", "intake/human_feedback.md", "intake/polish_requests.md");
+  if (a.role === "deployer") files.push("state/deploy_plan.md", "state/deploy_log.md");
   $("detail").innerHTML = `
-    <h2>${esc(a.name)}</h2>
+    <h2>${esc(a.role)}</h2>
     <div class="kv">
       <b>status</b><span style="color:${statusColor(a)}">${esc(a.status)}</span>
+      ${a.parent ? `<b>child of</b><span>${esc(a.parent)}</span>` : ""}
+      ${(() => { const k = Object.values(S.agents).filter(x => x.parent === a.name); return k.length ? `<b>children</b><span>${esc(k.map(x => `${x.role} (${x.status})`).join(", "))}</span>` : ""; })()}
       <b>working on</b><span>${esc(a.task || "—")}</span>
-      <b>model</b><span>${esc(a.model || (a.name === "watchdog" ? "none (script)" : "—"))}</span>
+      <b>model</b><span>${esc(a.model || (a.role === "watchdog" ? "none (script)" : "—"))}</span>
       <b>tokens</b><span>${t ? `${fmt(t.budget_tokens)} (+${fmt(t.cache_read)} cache read)` : "—"}</span>
       <b>tasks</b><span>${tasks.map(([id, x]) => `${esc(id)} ${esc(x.status)}`).join(", ") || "—"}</span>
-      ${(() => { const d = DEFS[a.name]; return d ? `<b>role</b><span>${esc(d.description)}</span>
+      ${(() => { const d = DEFS[a.role]; return d ? `<b>role</b><span>${esc(d.description)}</span>
       <b>MCP</b><span>${esc(d.mcp)}</span><b>blocked</b><span>${esc(d.disallowedTools.join(", ") || "nothing")}</span>
       <b>skills</b><span>${esc((d.skills || []).join(", ") || "none")}</span>` : ""; })()}
     </div>
-    ${DEFS[a.name] ? `<p><button class="btn" id="viewThis">View .md + skills</button> ${DEFS[a.name].source === "installed" ? "" : `<button class="btn" id="editThis">Edit this agent</button>`}</p>` : ""}
+    ${DEFS[a.role] ? `<p><button class="btn" id="viewThis">View .md + skills</button> ${DEFS[a.role].source === "installed" ? "" : `<button class="btn" id="editThis">Edit this agent</button>`}</p>` : ""}
     ${FIXED[a.name] && a.name !== "supervisor" ? "" : `<div class="steer"><h3>Steer this agent</h3>
       <textarea id="steerText" placeholder="e.g. use int8 calibration, not fp16"></textarea>
       <p><button class="btn primary" id="steerCopy">Copy for main window</button> <span class="msg" id="steerMsg"></span></p>
-      <div class="hint" style="font-size:12px;color:var(--muted)">Paste it into the main Claude window. Only what you type there is trusted, so the supervisor forwards it to ${esc(a.name)}.</div></div>`}
+      <div class="hint" style="font-size:12px;color:var(--muted)">Paste it into the main Claude window. Only what you type there is trusted, so the supervisor forwards it to ${esc(a.role)}.</div></div>`}
     ${files.length ? `<h3>Files</h3><div>${files.map(f => `<a class="file" data-f="${esc(f)}">${esc(f.split("/").pop())}</a>`).join("")}</div><pre class="doc" id="doc" hidden></pre>` : ""}
     <h3>Messages</h3>
     <div class="list">${a.msgs.slice(-25).reverse().map(m => `<div><span class="t">${time(m.ts)} ${m.dir === "in" ? "← " : "→ "}${esc(m.peer)}</span>${esc(m.text)}${m.prompt ? `<br><span class="t">prompt:</span> ${esc(m.prompt)}` : ""}</div>`).join("") || "<div>none yet</div>"}</div>
@@ -408,12 +433,12 @@ function detail() {
     const r = await fetch("/api/file?path=" + encodeURIComponent(el.dataset.f));
     const doc = $("doc"); doc.hidden = false; doc.textContent = el.dataset.f + "\n\n" + await r.text();
   });
-  if ($("editThis")) $("editThis").onclick = () => { showTab("agents"); editAgent(a.name); };
-  if ($("viewThis")) $("viewThis").onclick = () => { showTab("agents"); viewAgent(a.name); };
+  if ($("editThis")) $("editThis").onclick = () => { showTab("agents"); editAgent(a.role); };
+  if ($("viewThis")) $("viewThis").onclick = () => { showTab("agents"); viewAgent(a.role); };
   if ($("steerCopy")) $("steerCopy").onclick = async () => {
     const txt = $("steerText").value.split(/\s+/).join(" ").trim();
     if (!txt) return;
-    const line = a.name === "supervisor" ? txt : `[to ${a.name}] ${txt}`;
+    const line = a.role === "supervisor" ? txt : `[to ${a.role}] ${txt}`;
     try { await navigator.clipboard.writeText(line); $("steerMsg").textContent = "copied: paste it in the main Claude window"; $("steerMsg").className = "msg good"; }
     catch { $("steerMsg").textContent = "type this in the main window: " + line; $("steerMsg").className = "msg"; }
   };
@@ -561,7 +586,7 @@ async function boot() {
   // trust files over replay for current status
   S.state = {...S.state, ...(snap.state || {})};
   if (snap.paused) agent("watchdog").status = "paused";
-  for (const live of Object.values((snap.live || {}).live || {})) { const a = agent(live.agent); a.status = "running"; a.task = live.task; }
+  for (const live of Object.values((snap.live || {}).live || {})) { const a = agent(keyOf(live.agent, live.parent)); a.status = "running"; a.task = live.task; }
   redrawRows(); render(); header();
   const es = new EventSource("/api/stream?from=" + snap.offset);
   es.onopen = () => $("conn").textContent = "live";
