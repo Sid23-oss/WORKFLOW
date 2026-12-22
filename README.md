@@ -130,6 +130,8 @@ wf upgrade --all      # every project you have initialised (~/.workflow/projects
 
 ## Agents (view, edit per project, create, switch off)
 
+Every default role except the deployer may start up to 3 **child agents** for a task (one level only: children start none). The parent splits the work, checks the results and stays responsible; read-only roles get read-only children. The supervisor writes `children: max 3` or `children: 0` in each handoff. These limits are instructions to the agents, not enforced by the watchdog. Children spend the same token budget, so a run with them can use it faster.
+
 The dashboard's **Agents** tab shows every role: its model, MCP access, whether it can edit code, its blocked tools, and where it comes from:
 - **default**: the plugin's agent. Claude uses it as `workflow:<name>`.
 - **edited for this project**: your override, in the project's `.claude/agents/<name>.md`. Claude uses it as `<name>`. Use **Revert to default** to drop it.
@@ -204,7 +206,7 @@ Anything under "Extra MCP servers / tools wanted" in `resources.md` comes first.
 
 You tick which ones to install. They install at **local scope** (this project only). Restart Claude to load them, and log in with `/mcp` where `wf tools verify` says so. At retro, `wf tools remove` uninstalls them again.
 
-All agents use `disallowedTools` instead of fixed tool lists, so they get every MCP tool. Read-only agents still can't edit, and no agent can start further agents.
+All agents use `disallowedTools` instead of fixed tool lists, so they get every MCP tool. Read-only agents still can't edit. The deployer cannot start other agents.
 
 ## Usage-saver (plan limits)
 

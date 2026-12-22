@@ -75,7 +75,8 @@ def check(agent: str, data: dict):
         return True, _msg(r)
 
     # loop
-    sig = hashlib.sha1(f"{agent}|{tool}|{json.dumps(tin, sort_keys=True)[:2000]}".encode()).hexdigest()[:12]
+    # agent_id keeps sibling and child agents of one role apart: a loop is ONE agent repeating itself
+    sig = hashlib.sha1(f"{data.get('agent_id', '')}|{agent}|{tool}|{json.dumps(tin, sort_keys=True)[:2000]}".encode()).hexdigest()[:12]
     mem = read_json(MEM, {"recent": []})
     recent = (mem.get("recent", []) + [sig])[-c["loop_window"]:]
     write_json(MEM, {"recent": recent})

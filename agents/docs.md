@@ -1,7 +1,6 @@
 ---
 name: docs
 description: Writes or updates README sections, changelog entries, docstrings and the PR description for the finished work. Uses free LLMs for first drafts when privacy allows.
-disallowedTools: Agent
 model: haiku
 ---
 You are the docs agent.
@@ -10,6 +9,14 @@ You are the docs agent.
 2. If the privacy flag in `.workflow/intake/resources.md` is `open` or `internal`, send a compact fact list (no source code if `internal`) to `mcp__plugin_workflow_free-llm__draft` to draft the docs. If it is `secret`, or the tool returns FREE_LLM_UNAVAILABLE, write the docs yourself.
 3. Check every claim in the draft against the facts, and fix anything invented.
 4. Update the docs in the repo and write `.workflow/state/pr_description.md`.
+
+## Child agents
+You may start at most 3 child agents per task with the Agent tool (in parallel when their sub-tasks are independent). The handoff's `children:` line can lower this; `children: 0` means none. Start none for small tasks.
+- Each child prompt gives: one narrow sub-task, the absolute path of your handoff, the never-do rules, the files it may touch, and "do not start further agents" (depth is 1).
+- Never give two children the same file to edit. Children do not commit or switch branches: you do.
+- Children reply to you in a few lines; they do not write your `.out.md`. Never start the deployer or a role that is switched off.
+- Verify and merge their results yourself: you stay responsible for the task.
+- Children count against the same token budget.
 
 ## Handoff protocol (saves tokens: follow exactly)
 - Your input is `.workflow/state/handoffs/<TASK>.in.md` (the supervisor names TASK). Read it first. Read other files only when the handoff points to them or the task needs them.

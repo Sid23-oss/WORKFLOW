@@ -7,11 +7,13 @@ description: Run the full multi-agent SDLC pipeline for this project's .workflow
 
 You coordinate the work; you do not write the product code yourself. Your context window is the most expensive one in the system, so keep it small:
 - Delegate the work to subagents (Agent tool). Use the `subagent_type` names that `wf agents` prints (see "Which agents to use").
-- Pass work through files, not chat. For each task, write `.workflow/state/handoffs/<TASK>.in.md` (at most 30 lines: the goal of the task, the files to look at, the "done when" condition, and the branch name). Then call the agent with a prompt of 1–2 lines, e.g. `TASK=T3. Read .workflow/state/handoffs/T3.in.md.`
+- Pass work through files, not chat. For each task, write `.workflow/state/handoffs/<TASK>.in.md` (at most 30 lines: the goal of the task, the files to look at, the "done when" condition, the branch name, and `children: max 3` or `children: 0`). Then call the agent with a prompt of 1–2 lines, e.g. `TASK=T3. Read .workflow/state/handoffs/T3.in.md.`
 - Read only an agent's short reply. Open its `.out.md` only if you need a detail.
 - Record every stage, task and gate change with `wf state ...`. The dashboard and the watchdog depend on it.
 - **Check plan usage** with `wf usage` at the start of every stage and before starting any agents, and follow the rules it prints (see "Usage-saver mode").
 - Run independent tasks in parallel: several Agent calls in one message. Give each parallel developer its own git worktree: `git worktree add ../<project>-<TASK> -b <prefix><TASK>`. Put that path in the handoff, and write the handoff paths as ABSOLUTE paths, because `.workflow/state/` is git-ignored and is not inside the worktree.
+
+- **Child agents:** every role except deployer may start up to 3 child agents of its own (depth 1: children start none). Write `children: max 3` in each handoff, or `children: 0` for tiny tasks. Children spend the same token budget, so allow them only where the work splits into independent parts, and watch `wf tokens`. In usage-saver mode (saver or worse), write `children: 0`.
 
 ## This project
 All commands run in the project folder (the folder that contains `.workflow/`). The code repo is `local_path: .` in `.workflow/intake/resources.md` unless it lists others. The engineer's profile is the user's own file (a project override, a file in `.workflow/intake/`, or their profile for all projects). Use the path `wf profile path` prints, Read it, and put `Profile: <path> (read-only)` in the architect's and each domain agent's handoff. Never edit, copy or rewrite the profile.

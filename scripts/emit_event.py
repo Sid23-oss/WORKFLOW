@@ -79,7 +79,10 @@ def report(live, key, agent, text, info):
         return
     reported.append(key)
     del reported[:-300]
-    append_event({"kind": "report", "from": agent, "to": "supervisor", "agent": agent, "id": key,
+    # a child reports to the agent that started it; "still" counts other live agents of this role
+    parent = (info or {}).get("parent") or "supervisor"
+    still = sum(1 for v in live["live"].values() if v.get("agent") == agent)
+    append_event({"kind": "report", "from": agent, "to": parent, "agent": agent, "id": key, "still": still,
                   "text": text or "(finished)", "seconds": round(now() - info["start"], 1) if info else None})
 
 
@@ -106,7 +109,8 @@ def handle(data):
         target = norm(tin.get("subagent_type") or "general-purpose")
         src = who(data, live)
         key = data.get("tool_use_id") or f"{target}-{now()}"
-        live["live"][key] = {"agent": target, "start": now(), "task": short(tin.get("description", ""), 120)}
+        live["live"][key] = {"agent": target, "start": now(), "task": short(tin.get("description", ""), 120),
+                             "parent": src}
         append_event({"kind": "delegate", "from": src, "to": target, "agent": src, "id": key,
                       "text": short(tin.get("description", ""), 120),
                       "prompt": short(tin.get("prompt", ""), 600)})

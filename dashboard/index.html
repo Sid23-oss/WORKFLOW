@@ -290,10 +290,11 @@ function handle(e, live) {
     case "report": {
       const f = agent(from);
       const head = (e.text || "").toLowerCase().slice(0, 80);
-      f.status = /blocked/.test(head) ? "blocked" : /failed/.test(head) ? "failed" : "done";
-      push(f, "msgs", {ts, dir: "out", peer: "supervisor", text: e.text});
-      push(agent("supervisor"), "msgs", {ts, dir: "in", peer: from, text: e.text});
-      if (live) animate(from, "supervisor", f.status === "done" ? "--done" : "--block");
+      f.status = e.still ? "running" : /blocked/.test(head) ? "blocked" : /failed/.test(head) ? "failed" : "done";
+      const up = e.to || "supervisor";
+      push(f, "msgs", {ts, dir: "out", peer: up, text: e.text});
+      push(agent(up), "msgs", {ts, dir: "in", peer: from, text: e.text});
+      if (live) animate(from, up, ["done", "running"].includes(f.status) ? "--done" : "--block");
       redraw = true; break; }
     case "tool": {
       const a = e.agent === "subagents" ? null : agent(e.agent);

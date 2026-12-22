@@ -54,7 +54,8 @@ History:
 - **Subagent tools**:
   - A fixed `tools:` list hides all MCP tools from a subagent.
   - `disallowedTools:` keeps all MCP tools (including newly installed plugins) while blocking specific tools. A blocked tool really fails ("No such tool available").
-  - All agents use `disallowedTools`. Read-only roles block `Edit, NotebookEdit, Agent`; the others block `Agent`.
+  - All agents use `disallowedTools`. Read-only roles block `Edit, NotebookEdit`; only the deployer (and new drafted or custom roles) block `Agent`.
+  - A subagent can start a child agent (verified). Child transcripts sit flat in the same `subagents/` folder, with `parentAgentId` and `spawnDepth` in `.meta.json`. The 3-child, depth-1 limit is in the agents' instructions only.
 - **Subagent hooks**:
   - Hooks fire inside subagents with `agent_id` and `agent_type`. A call without `agent_id` comes from the main session.
   - Background agents return `isAsync: true` in PostToolUse. The real end is `SubagentStop` (which has `agent_transcript_path`; its `.meta.json` gives `toolUseId`).

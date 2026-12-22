@@ -51,4 +51,4 @@
 
 ## Token budget
 <!-- Watchdog pauses the run when Claude tokens (input + output, excluding cache reads) pass this. -->
-budget: 1500000
+budget: 3000000
