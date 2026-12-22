@@ -10,6 +10,7 @@ GET /api/file?path= read a file under state/ or intake/ (handoffs, plan, reports
 """
 import json
 import os
+import re
 import secrets
 import sys
 import time
@@ -57,6 +58,73 @@ def nesting(events, live):
     for key, k in kids.items():
         tree.setdefault(k.pop("parent"), []).append(dict(k, id=key))
     return tree
+
+
+RUNNING_SECS = 600  # no "finished" in meta and transcript touched this recently: still running
+MAX_META = 2000
+
+
+def claude_dirs():
+    """Claude Code config folders: $CLAUDE_CONFIG_DIR plus every ~/.claude* (several accounts)."""
+    if os.environ.get("WF_CLAUDE_DIRS"):  # tests
+        return [Path(d) for d in os.environ["WF_CLAUDE_DIRS"].split(os.pathsep) if d]
+    dirs = [Path(os.environ["CLAUDE_CONFIG_DIR"])] if os.environ.get("CLAUDE_CONFIG_DIR") else []
+    home = Path.home()
+    dirs += sorted(d for d in home.glob(".claude*") if d.is_dir())
+    seen, out = set(), []
+    for d in dirs:
+        r = d.resolve()
+        if r not in seen:
+            seen.add(r)
+            out.append(d)
+    return out
+
+
+def project_slug(path):
+    return re.sub(r"[^A-Za-z0-9]", "-", str(path))
+
+
+def short_role(name):
+    return name.split(":", 1)[1] if isinstance(name, str) and name.startswith("workflow:") else (name or "agent")
+
+
+def claude_agents(events, root=None, now=None):
+    """Every agent Claude Code started in this project, from <config>/projects/<slug>/<session>/subagents/
+    agent-<id>.meta.json. Reads only the .meta.json files and file times, never transcripts. Claude Code's
+    internal side agents have no .meta.json, so they never appear."""
+    now = now or time.time()
+    slug = project_slug(root or ROOT)
+    delegates = {e["id"]: e for e in events if e.get("kind") == "delegate" and e.get("id")}
+    metas = []
+    for d in claude_dirs():
+        base = d / "projects" / slug
+        if base.is_dir():
+            metas += base.glob("*/subagents/**/agent-*.meta.json")
+    metas = sorted(metas, key=lambda f: f.stat().st_mtime)[-MAX_META:]
+    agents = {}
+    for f in metas:
+        try:
+            m = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        aid = f.name[len("agent-"):-len(".meta.json")]
+        transcript = f.with_name(f"agent-{aid}.jsonl")
+        mt = f.stat().st_mtime
+        tt = transcript.stat().st_mtime if transcript.exists() else mt
+        d = delegates.get(m.get("toolUseId"), {})
+        finished = bool(m.get("finished"))
+        status = "done" if finished else "running" if now - tt < RUNNING_SECS else "stopped"
+        agents[aid] = {"id": aid, "role": short_role(m.get("agentType")), "parent_id": m.get("parentAgentId"),
+                       "depth": m.get("spawnDepth") or (2 if m.get("parentAgentId") else 1),
+                       "session": f.parts[len(f.parts) - 1 - f.parts[::-1].index("subagents") - 1],
+                       "tool_use_id": m.get("toolUseId"), "task": d.get("text") or m.get("description", ""),
+                       "start": d.get("ts") or min(mt, tt), "end": max(mt, tt) if status != "running" else None,
+                       "status": status, "model": m.get("model", ""),
+                       "timed": bool(d)}  # False: no start event, so start is only the last file write
+    for a in agents.values():
+        p = agents.get(a["parent_id"])
+        a["parent"] = p["role"] if p else "supervisor"
+    return sorted(agents.values(), key=lambda a: a["start"])
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -162,7 +230,7 @@ class Handler(BaseHTTPRequestHandler):
                 except json.JSONDecodeError:
                     pass
         live = read_json(STATE / "agents_live.json", {})
-        body = {"children": nesting(events, live), "project": {"name": ROOT.name, "path": str(ROOT)},
+        body = {"children": nesting(events, live), "agents_all": claude_agents(events), "project": {"name": ROOT.name, "path": str(ROOT)},
                 "state": read_json(STATE / "state.json", {}),
                 "tokens": read_json(STATE / "tokens.json", {}),
                 "live": live,
